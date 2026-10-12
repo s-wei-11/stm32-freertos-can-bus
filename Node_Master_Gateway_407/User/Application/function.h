@@ -16,3 +16,5 @@ void frtos_app_init();//初始化设备
 
 void s_printf(const char * format,...);
 
+//ui界面刷新显示
+void U_display(lcdxx_dev *dev);
