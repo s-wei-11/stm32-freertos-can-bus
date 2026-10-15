@@ -18,7 +18,7 @@ extern const uint8_t ascii_font[95][16];
 
 // 【修改重点】：将 RAM 变量改为宏定义常量。
 // 以后加了几个字，就把这里的数字改成几。不占用单片机 RAM，且查找速度最快。
-#define CH_FONT_COUNT (9+4+43+6+6+2)
+#define CH_FONT_COUNT (9+4+43+6+6+2+12+1+7+4)
 extern const ChineseFont_t CH_Font[CH_FONT_COUNT];
 
 

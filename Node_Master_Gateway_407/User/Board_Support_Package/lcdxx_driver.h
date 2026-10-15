@@ -103,6 +103,14 @@ void lcdxx_show_string(lcdxx_dev *dev,uint16_t x_start,tft_line_y line,const cha
 
 
 
+// 补充在 lcdxx_driver.h 的颜色宏区域
+#define CYAN    0x07FF  // 青色 (适合水滴、风扇)
+#define ORANGE  0xFD20  // 橙色 (适合太阳、警告、温度计)
+#define GRAY    0x8430  // 灰色 (适合百叶窗、未激活状态)
+
+// 补充在 lcdxx_driver.h 的函数声明区域
+void lcdxx_show_icon(lcdxx_dev *dev, uint16_t x_start, 
+    uint16_t y_start, const uint8_t *icon_data, uint16_t fcolor, uint16_t bcolor);
 
 
 

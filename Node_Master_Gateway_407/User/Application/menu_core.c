@@ -4,7 +4,10 @@
 #include <stdint.h>
 #include <stdio.h>
 #include "ecode.h"
-
+#include "stm32f407xx.h"
+#include "stm32f4xx_hal_def.h"
+#include "stm32f4xx_hal_gpio.h"
+#include "stdlib.h"
 
 /*
 四、 自己动手写时的极简四步落地法
@@ -35,6 +38,11 @@
 */
 
 
+void led_con()
+{
+    HAL_GPIO_TogglePin(GPIOE, GPIO_PIN_12|GPIO_PIN_10|GPIO_PIN_8);
+}
+
 
 //一级目录  每个元素都可看成一个父节点
 menu_item_t sys_main[] = {
@@ -61,7 +69,39 @@ menu_item_t sys_main[] = {
     }
 };
 
-
+//日志二级菜单
+menu_item_t log_sub[]=
+{
+    {
+        .title = "Abnormal_Log",
+        .type  = Item_Action,
+        .action = NULL,
+        .parent = sys_main,
+        .parent_count = 3,
+        .children = NULL,
+        .child_count = 0
+    }
+    // {
+    //     .title       = "查看异常记录",
+    //     .type        = Item_SubMenu,   // 子菜单类型：点进去看 5 行卡片
+    //     .children    = log_card_page,  // 指向卡片页标识
+    //     .child_count = 1               // 实际条数由 g_log_count 动态决定
+    // },
+    // {
+    //     .title       = "Node1人工恢复",
+    //     .type        = Item_Action,    // 动作类型：单击直接执行恢复函数
+    //     .action      = Action_Recover_Node1,
+    //     .children    = NULL,
+    //     .child_count = 0
+    // },
+    // {
+    //     .title       = "Node2人工恢复",
+    //     .type        = Item_Action,    // 动作类型：单击直接执行恢复函数
+    //     .action      = Action_Recover_Node2,
+    //     .children    = NULL,
+    //     .child_count = 0
+    // }
+};
 
 
 
@@ -70,95 +110,314 @@ menu_item_t sys_main[] = {
 //节点下的二级菜单
 menu_item_t node_sub[] ={
 {
-        .title = "Node1详情",        //
+        .title = "节点1详情",        //
         .type  = Item_SubMenu,       // 到底了，执行动作或显示详情
         .action = NULL,             // 以后绑定具体的展示函数
+        //父节点只用在首元素赋值即可
         .parent = sys_main,         //当前为二级菜单 指向一级菜单
+        .parent_count = 3,
         .children = node1_detail,
+        .child_count = 1
+    },
+    {
+        .title = "节点2详情",
+        .type  = Item_SubMenu,
+        .action = NULL,
+        .children = node2_detail,
+        .child_count = 1
+    },
+    {
+        .title = "节点1参数",        
+        .type  = Item_SubMenu,      
+        .action = NULL,             
+        .children = node1_param,
+        .child_count = 8
+    },
+    {
+        .title = "节点2参数",
+        .type  = Item_SubMenu,
+        .action = NULL,
+        .children = node2_param,
         .child_count = 5
-    },
-    {
-        .title = "Node2详情",
-        .type  = Item_Action,
-        .action = NULL,
-        .children = NULL,
-        .child_count = 0
-    },
-    {
-        .title = "Node1参数",        //
-        .type  = Item_Action,       // 到底了，执行动作或显示详情
-        .action = NULL,             // 以后绑定具体的展示函数
-        .children = NULL,
-        .child_count = 0
-    },
-    {
-        .title = "Node2参数",
-        .type  = Item_Action,
-        .action = NULL,
-        .children = NULL,
-        .child_count = 0
     }
 };
+
+
+
+
+
 
 //node1 节点详情 三级菜单
 menu_item_t node1_detail[]=
 {
     {
-        .title = "温度上下限",        //
-        .type  = Item_Action,       // 到底了，执行动作或显示详情
+        .title = "人工控制",        //
+        .type  = Item_SubMenu,       // 到底了，执行动作或显示详情
         .action = NULL,             // 以后绑定具体的展示函数
-        .children = NULL,
-        .child_count = 0
-    },
-    {
-        .title = "湿度上下限",        //
-        .type  = Item_Action,       // 到底了，执行动作或显示详情
-        .action = NULL,             // 以后绑定具体的展示函数
-        .children = NULL,
-        .child_count = 0
-    },
-    {
-        .title = "光照目标值",        //
-        .type  = Item_Action,       // 到底了，执行动作或显示详情
-        .action = NULL,             // 以后绑定具体的展示函数
-        .children = NULL,
-        .child_count = 0
-    },
-    {
-        .title = "无人超时-时间",        //
-        .type  = Item_Action,       // 到底了，执行动作或显示详情
-        .action = NULL,             // 以后绑定具体的展示函数
-        .children = NULL,
-        .child_count = 0
-    },
-    {
-        .title = "自动关灯延时",        //
-        .type  = Item_Action,       // 到底了，执行动作或显示详情
-        .action = NULL,             // 以后绑定具体的展示函数
-        .children = NULL,
-        .child_count = 0
+        .parent = node_sub,
+        .parent_count = 4,
+        .children = node1_control,
+        .child_count = 3
     }
 };
 
-
-
-//日志二级菜单
-menu_item_t log_sub[]=
+//node2 节点详情 三级菜单
+menu_item_t node2_detail[]=
 {
     {
-        .title = "Abnormal_Log",
-        .type  = Item_Action,
-        .action = NULL,
+        .title = "人工控制",        //
+        .type  = Item_SubMenu,       // 到底了，执行动作或显示详情
+        .action = NULL,             // 以后绑定具体的展示函数
+        .parent = node_sub,
+        .parent_count = 4,
+        .children = node2_control,
+        .child_count = 4
+    }
+};
+
+//node1参数             //温度 -上  下 | 湿度 上 - 下  | 光照   | 无人  |延时   
+//int16_t node1_param_con[]={30,40,40,40,23,43,6};   // ← 原值保留：退回时把下面那行注释掉、这行放开即可
+                                                        // 笔记：原值是 温度上限30 < 温度下限40，上下限被填反（上限必须 > 下限）
+int16_t node1_param_con[]={40,30,40,40,23,43,6};     // 修正：只调换前两位（温度上40 / 温度下30），其余 湿度上/下、光照、无人、延时 保持不变
+//node1 节点参数 三级菜单
+menu_item_t node1_param[]=
+{
+    {
+        .title = "温度上限",        
+        .type  = Item_Param_int,       // 到底了，执行动作或显示详情
+        .action = NULL,             
+        .parent = node_sub,     //父节点
+        .parent_count = 4,      //父节点目录数
+        .children = NULL,
+        .child_count = 0,
+        //值限制
+        .step = 5,
+        .min_val = 0,
+        .max_val =100,
+        .param_ptr = &node1_param_con[0]
+
+    },
+    {
+        .title = "温度下限",        
+        .type  = Item_Param_int,       
+        .action = NULL,             
+        .children = NULL,
+        .child_count = 0,
+                //值限制
+        .step = 5,
+        .min_val = 0,
+        .max_val =100,
+        .param_ptr = &node1_param_con[1]
+    },
+    {
+        .title = "湿度上限",        
+        .type  = Item_Param_int,      
+        .action = NULL,            
+        .children = NULL,
+        .child_count = 0,
+                //值限制
+        .step = 5,
+        .min_val = 0,
+        .max_val =100,
+        .param_ptr = &node1_param_con[2]
+    },
+    {
+        .title = "湿度下限",        
+        .type  = Item_Param_int,       
+        .action = NULL,            
+        .children = NULL,
+        .child_count = 0,
+                //值限制
+        .step = 5,
+        .min_val = 0,
+        .max_val =100,
+        .param_ptr = &node1_param_con[3]
+    },
+    {
+        .title = "光照目标值",       
+        .type  = Item_Param_int,       
+        .action = NULL,             
+        .children = NULL,
+        .child_count = 0,
+                //值限制
+        .step = 5,
+        .min_val = 0,
+        .max_val =100,
+        .param_ptr = &node1_param_con[4]
+    },
+    {
+        .title = "无人超时-时间",        
+        .type  = Item_Param_int,       
+        .action = NULL,            
+        .children = NULL,
+        .child_count = 0,
+        //值限制
+        .step = 2,              //单位为min
+        .min_val = 0,
+        .max_val =100,
+        .param_ptr = &node1_param_con[5]
+    }
+    ,
+    {
+        .title = "自动关灯延时",        
+        .type  = Item_Param_int,      
+        .action = NULL,            
+        .children = NULL,
+        .child_count = 0,
+                //值限制
+        .step = 2,
+        .min_val = 0,
+        .max_val =100,
+        .param_ptr = &node1_param_con[6]
+    },
+    {
+        .title = "下发指令",        //
+        .type  = Item_Action,       // 到底了，执行动作或显示详情
+        .action = NULL,             // 以后绑定具体的展示函数
         .children = NULL,
         .child_count = 0
     }
 };
+
+
+//node2 节点参数 三级菜单
+menu_item_t node2_param[]=
+{
+    {
+        .title = "温度一级阈值",        //
+        .type  = Item_Action,       // 到底了，执行动作或显示详情
+        .action = NULL,             // 以后绑定具体的展示函数
+        .parent = node_sub,
+        .parent_count = 4,
+        .children = NULL,
+        .child_count = 0
+    },
+    {
+        .title = "温度二级阈值",        //
+        .type  = Item_Action,       // 到底了，执行动作或显示详情
+        .action = NULL,             // 以后绑定具体的展示函数
+        .children = NULL,
+        .child_count = 0
+    },
+    {
+        .title = "温度三级阈值",        //
+        .type  = Item_Action,       // 到底了，执行动作或显示详情
+        .action = NULL,             // 以后绑定具体的展示函数
+        .children = NULL,
+        .child_count = 0
+    },
+    {
+        .title = "二级超时-时间",        //
+        .type  = Item_Action,       // 到底了，执行动作或显示详情
+        .action = NULL,             // 以后绑定具体的展示函数
+        .children = NULL,
+        .child_count = 0
+    },
+    {
+        .title = "三级超时-时间",        //
+        .type  = Item_Action,       // 到底了，执行动作或显示详情
+        .action = led_con,             // 以后绑定具体的展示函数
+        .children = NULL,
+        .child_count = 0
+    }
+};
+                   
+int16_t node1_cont_p[2]={0,0}; //模式 模式为0/1 手动/自动  灯光 灯光为0-100%
+//node1 节点详情-控制   四级菜单
+menu_item_t node1_control[]=        //使用前需要先调整为手动模式+下发指令；然后才能控制 + 加下发指令 -> 事后也需要下发指令 恢复自动模式
+{                                   //可以在底部显示当前模式
+    {                           
+        .title = "模式",        //
+        .type  = Item_Param_int,       // 到底了，执行动作或显示详情
+        .action = NULL,             // 以后绑定具体的展示函数
+        .parent = node1_detail,
+        .parent_count = 1,
+        .children = NULL,
+        .child_count = 0,
+        .param_ptr = &node1_cont_p[0],
+        .min_val =0,        //自动
+        .max_val =1,        //手动
+        .step = 1
+    },
+    {
+        .title = "灯光",        //
+        .type  = Item_Param_int,       // 到底了，执行动作或显示详情
+        .action = NULL,             // 以后绑定具体的展示函数
+        .children = NULL,
+        .child_count = 0,
+
+        .param_ptr = &node1_cont_p[1],
+        .min_val =0,
+        .max_val =100,
+        .step = 10
+    },
+    {
+        .title = "下发指令",        //
+        .type  = Item_Action,       // 到底了，执行动作或显示详情
+        .action = NULL,             // 以后绑定具体的展示函数
+        .children = NULL,
+        .child_count = 0
+    }
+};
+
+
+//node2 节点详情-控制   四级菜单
+//node2控制参数
+int16_t node2_cont_p[3]={0,0,0};//模式 模式为0/1 手动/自动  
+menu_item_t node2_control[]=
+{
+    {                           
+        .title = "模式",        //
+        .type  = Item_Param_int,       // 到底了，执行动作或显示详情
+        .action = NULL,             // 以后绑定具体的展示函数
+        .parent = node2_detail,
+        .parent_count = 1,
+        .children = NULL,
+        .child_count = 0,
+        .param_ptr = &node2_cont_p[0],
+        .min_val =0,        //自动
+        .max_val =1,        //手动
+        .step = 1
+    },
+    {
+        .title = "风扇",        //
+        .type  = Item_Param_int,       
+        .action = NULL,            
+        .children = NULL,
+        .child_count = 0,
+
+        .param_ptr = &node2_cont_p[1],
+        .min_val =0,
+        .max_val =100,
+        .step = 10
+    },
+    {
+        .title = "百页窗",        //百叶窗居于本地雨水-最高优先级;  - 要考虑下发失败后界面显示问题
+        .type  = Item_Param_int,      
+        .action = NULL,             
+        .children = NULL,
+        .child_count = 0,
+
+        .param_ptr = &node2_cont_p[2],
+        .min_val =0,
+        .max_val =100,
+        .step = 20
+    },
+    {
+        .title = "下发指令",        //
+        .type  = Item_Action,       // 到底了，执行动作或显示详情
+        .action = NULL,             // 以后绑定具体的展示函数
+        .children = NULL,
+        .child_count = 0
+    }
+};
+
 /*  全局UI链接管理  */
 UI_Manage_t UI_Content ={
     .cur_menu = sys_main,
     .item_count = 3,    //一级菜单只有三项
     .cursor = 0,        //初始选中0
-    .is_editing =0      //初始为
+    .is_editing =0      //初始为0 在菜单项没有被单击
 };
 
 
@@ -182,45 +441,181 @@ void Clear_bottom(lcdxx_dev * dev,uint16_t color)
 }
 
 extern ds1302_t ds1302_one;
+
+// 根据当前所在的菜单数组指针，安全返回顶部标题字符串
+static const char* Get_Current_Page_Title(const menu_item_t *menu)
+{
+    if (menu == sys_main)     return "系统状态";
+    if (menu == node_sub)     return "节点列表";
+    if (menu == log_sub)      return "异常日志";
+    if (menu == node1_detail) return "Node1详情";
+    if (menu == node2_detail) return "Node2详情";
+    if (menu == node1_param)  return "Node1参数";
+    if (menu == node2_param)  return "Node2参数";
+    if (menu == node1_control || menu == node2_control) return "人工控制";
+    return "系统监控";
+}
+
 void top_update(lcdxx_dev * dev)
 {
-    sprintf(lcd_label[0], "系统状态  %02d:%02d:%02d",ds1302_one.time_data.hour,ds1302_one.time_data.min,ds1302_one.time_data.sec);
-     lcdxx_show_text(dev, 6, 4, lcd_label[0], BLACK, WHITE);
+    const char *page_title = Get_Current_Page_Title(UI_Content.cur_menu);
+
+    // 注意：%-9s 表示左对齐占9个字符宽，防止长标题切回短标题时留下文字残影
+    snprintf(lcd_label[0], sizeof(lcd_label[0]), "%-9s %02d:%02d:%02d", 
+             page_title, 
+             ds1302_one.time_data.hour, 
+             ds1302_one.time_data.min, 
+             ds1302_one.time_data.sec);
+
+    lcdxx_show_text(dev, 6, 4, lcd_label[0], BLACK, WHITE);
+}
+
+/*
+    滑动窗口算法
+    row行 = cur_menu [ win_top + row]
+*/
+void update_window_offset()
+{
+    if(UI_Content.item_count <= middle_row_count)
+    {
+        UI_Content.win_top = 0;
+        return;
+    }
+
+    if (UI_Content.cursor < UI_Content.win_top) {
+        UI_Content.win_top = UI_Content.cursor; //更新顶部的值
+    }
+    else if(UI_Content.cursor >= UI_Content.win_top + middle_row_count) //如果游标小于等于 屏幕最多显示行；游标不会大于等于win_top+row_count
+    {
+        //屏幕显示5行 总菜单6行 但游标索引只能 0-5  当等于5时 win_top= 5-5+1 = 1； 也就是 五行为 1~5
+        UI_Content.win_top = UI_Content.cursor - middle_row_count + 1;
+    }
 }
 
 
+// 判断当前页面是不是“看板形态”（中间看数据，底部是菜单）
+uint8_t Is_Dashboard_Page(const menu_item_t *menu)
+{
+    if (menu == sys_main || menu == node1_detail || menu == node2_detail) {
+        return 1; // 是看板页：底部显示菜单按钮，中间显示监控文本
+    }
+    return 0;     // 是列表页：中间显示滚动菜单/参数，底部显示提示
+}
+
+
+
+/* 把 3 个看板页(sys_main / node1_detail / node2_detail)的 5 行监控数据格式化到 lcd_label[1..5]
+   笔记：原来 middle_update 与 UI_Periodic_Update 各写一份、页面判断口径还不一致，
+        这里抽成一份两处共用，以后加看板页只改这一处。
+   数字用 %3d 固定宽度，是为了防止 "hem:100%"→"hem:61%" 这种变短时留下残影。 */
+static void Format_Dashboard_Data(void)
+{
+    if (UI_Content.cur_menu == node1_detail)
+    {
+        snprintf(lcd_label[1], sizeof(lcd_label[1]), "Node1:正常");
+        snprintf(lcd_label[2], sizeof(lcd_label[2]), "tem:%3dc hem:%3d%%", 27, 61);
+        snprintf(lcd_label[3], sizeof(lcd_label[3]), "LUX: 150 lx");
+        snprintf(lcd_label[4], sizeof(lcd_label[4]), "状态: nobody");
+        snprintf(lcd_label[5], sizeof(lcd_label[5]), "CAN:正常");
+    }
+    else if (UI_Content.cur_menu == node2_detail)
+    {
+        snprintf(lcd_label[1], sizeof(lcd_label[1]), "Node2:正常");
+        snprintf(lcd_label[2], sizeof(lcd_label[2]), "tem:%3dc hem:%3d%%", 27, 61);
+        snprintf(lcd_label[3], sizeof(lcd_label[3]), "Fan:%3d%%", 50);
+        snprintf(lcd_label[4], sizeof(lcd_label[4]), "天气: sun/rain");
+        snprintf(lcd_label[5], sizeof(lcd_label[5]), "CAN:正常");
+    }
+    else // sys_main（及其它未列出的看板页）
+    {
+        snprintf(lcd_label[1], sizeof(lcd_label[1]), "Node1:正常");
+        snprintf(lcd_label[2], sizeof(lcd_label[2]), "tem:%3dc hem:%3d%%", 27, 61);
+        snprintf(lcd_label[3], sizeof(lcd_label[3]), "Node2:正常");
+        snprintf(lcd_label[4], sizeof(lcd_label[4]), "tem:%3dc fan:%3d%%", 42, 70);
+        snprintf(lcd_label[5], sizeof(lcd_label[5]), "CAN:正常");
+    }
+}
+
 void middle_update(lcdxx_dev *dev)
 {
-// 情况 1：在主界面，画你的 5 行监控数据
-    if (UI_Content.cur_menu == sys_main)
+    // ==================== 情况 1：看板监控状态 ====================
+    uint8_t is_dashboard = Is_Dashboard_Page(UI_Content.cur_menu);
+    if (is_dashboard)
     {
-        sprintf(lcd_label[1], "Node1:正常");
-        sprintf(lcd_label[2], "tem:27c hem:61%%");
-        sprintf(lcd_label[3], "Node2:正常");
-        sprintf(lcd_label[4], "tem:42c fan:70%%");
-        sprintf(lcd_label[5], "CAN:正常");
- 
-        // 中间 5 行数据 (Y = 24, 40, 56, 72, 88)
+                // ★ 数据格式化统一走 Format_Dashboard_Data()（笔记：原来这里内联一大段 if/else，已抽出）
+        Format_Dashboard_Data();
+
+
+        // 绘制中间 5 行监控数据 (Y = 24, 40, 56, 72, 88)
         for (uint8_t i = 1; i <= 5; i++) {
             uint16_t y = 24 + (i - 1) * 16;
+            // 刷一行白底再写字，防止 "100%" 变 "0%" 时留下残影
+            lcdxx_dma_sync_area_fill(dev, 4, y, 155, y + 15, WHITE);
             lcdxx_show_text(dev, 6, y, lcd_label[i], BLACK, WHITE);
         }
-       
     }
-    // 情况 2：进入了子菜单（比如“节点”里面），画垂直列表选项
-    else
+    // ==================== 情况 2：垂直列表与调参子菜单 ====================
+    else 
     {
-        for (uint8_t i = 0; i < UI_Content.item_count; i++)
-        {
-            uint16_t y = 24 + i * 16;
-            const char *text = UI_Content.cur_menu[i].title;
+        uint8_t valid_rows = (UI_Content.item_count < middle_row_count) ? UI_Content.item_count : middle_row_count;
 
-            if (i == UI_Content.cursor) {
-                // 选中的那一行：反色白字黑底
-                lcdxx_show_text(dev, 6, y, text, WHITE, BLACK);
-            } else {
-                // 其他行：常规黑字白底
-                lcdxx_show_text(dev, 6, y, text, BLACK, WHITE);
+        for (uint8_t row = 0; row < valid_rows; row++)
+        {
+            uint8_t actual_idx = UI_Content.win_top + row;
+            uint16_t y = 24 + row * 16;
+
+            const menu_item_t *item = &UI_Content.cur_menu[actual_idx];
+            const char *title = item->title;
+
+            // 1. 先把当前行整条刷白，彻底清除上一帧的残留
+            lcdxx_dma_sync_area_fill(dev, 4, y, 155, y + 15, WHITE);
+
+                        // 2. 判断当前行是不是【参数调节项】
+            // ★ 加 param_ptr 非空判断：笔记——声明了 Item_Param_int 却忘填 param_ptr 时会解引用 NULL 跑飞
+            if (item->type == Item_Param_int && item->param_ptr != NULL)
+            {
+                char param_label[12] = {0}; // 放在循环内部，每次自动清零！
+
+                // 取出对应的参数值（用你数组 node1_param_con[actual_idx]，或者指针 *(item->param_ptr)）
+                int16_t val = *((int16_t*)(item->param_ptr)); 
+                if (actual_idx == UI_Content.cursor) // 当前行被光标选中
+                {
+                    if (UI_Content.is_editing == 0)
+                    {
+                        // 【状态 A：光标停在该行，未进入调参】 -> 左侧标题黑底白字高亮，右侧数值常规
+                        sprintf(param_label, "[%d]", val);
+                        lcdxx_show_text(dev, 6,   y, title,       WHITE, BLACK); // 左侧高亮
+                        lcdxx_show_text(dev, 121-8, y, param_label, BLACK, WHITE); // 右侧常规（固定在 X=105）
+                    }
+                    else
+                    {
+                        // 【状态 B：已单击进入调参】 -> 左侧标题恢复常规，右侧数值变成 <val> 且黑底白字高亮！
+                        sprintf(param_label, "<%d>", val);
+                        lcdxx_show_text(dev, 6,   y, title,       BLACK, WHITE); // 左侧常规
+                        lcdxx_show_text(dev, 121-8, y, param_label, WHITE, BLACK); // 右侧高亮！
+                    }
+                }
+                else // 当前行未被选中
+                {
+                    sprintf(param_label, "[%d]", val);
+                    lcdxx_show_text(dev, 6,   y, title,       BLACK, WHITE);
+                    lcdxx_show_text(dev, 121-8, y, param_label, BLACK, WHITE);
+                }
+            }
+            // 3. 如果当前行是【普通菜单项 / 动作项】（没有右侧参数）
+            else
+            {
+                if (actual_idx == UI_Content.cursor)
+                {
+                    // 选中：整条刷黑底，或者仅文字白字黑底高亮
+                    //lcdxx_dma_sync_area_fill(dev, 4, y, 155, y + 15, BLACK);
+                    lcdxx_show_text(dev, 6, y, title, WHITE, BLACK);
+                }
+                else
+                {
+                    // 未选中：常规黑字白底
+                    lcdxx_show_text(dev, 6, y, title, BLACK, WHITE);
+                }
             }
         }
     }
@@ -231,44 +626,136 @@ static const uint16_t tab_x[3] = { 6, 78, 124 };
 
 void bottom_update(lcdxx_dev *dev)
 {
-    if(UI_Content.cur_menu == sys_main)
+    // ==================== 模式 1：主界面横向 3 个 Tab ====================
+    uint8_t is_dashboard = Is_Dashboard_Page(UI_Content.cur_menu);
+    if (is_dashboard)
     {
-        for(uint8_t i=0;i<3;i++)
+        // ★ 修复 1：强制限制底部横向 Tab 最多只画 3 个，彻底杜绝 tab_x[i] 越界死机！
+        uint8_t tab_count = (UI_Content.item_count <= 3) ? UI_Content.item_count : 3;
+
+        for (uint8_t i = 0; i < tab_count; i++)
         {
-            const char *text = sys_main[i].title;
-            if(i==UI_Content.cursor)
-            {
-               // 当前光标选中的项：白字黑底（高亮）
+            // ★ 修复 2：读取当前菜单 cur_menu[i].title，而不是写死 sys_main[i].title！
+            const char *text = UI_Content.cur_menu[i].title;
+
+            if (i == UI_Content.cursor) {
                 lcdxx_show_text(dev, tab_x[i], 108, text, WHITE, BLACK);
-            }
-            else {
-                // 没有选中的项：黑字白底（普通）
+            } else {
                 lcdxx_show_text(dev, tab_x[i], 108, text, BLACK, WHITE);
             }
         }
     }
-    else {
-            lcdxx_show_text(dev, 6, 108, "旋转选择  长按返回", BLACK, WHITE);
+    // ==================== 模式 2：调参状态 -> 动态进度条！ ====================
+        // ★ 加 类型 + param_ptr 非空 判断：笔记——防止 is_editing 残留、或漏填 param_ptr 时解引用 NULL 跑飞
+    else if (UI_Content.is_editing == 1 &&
+             UI_Content.cur_menu[UI_Content.cursor].type == Item_Param_int &&
+             UI_Content.cur_menu[UI_Content.cursor].param_ptr != NULL)
+    {
+        const menu_item_t *item = &UI_Content.cur_menu[UI_Content.cursor];
+        int16_t val = *((int16_t*)(item->param_ptr));       //这里改过
+        int16_t min = item->min_val;
+        int16_t max = item->max_val;
+
+        // 1. 进度条外框参数：起点 X=8, 终点 X=108 (总宽 100 像素), Y: 110 ~ 121
+        uint16_t bar_x0 = 8, bar_x1 = 108;
+        uint16_t bar_y0 = 110, bar_y1 = 121;
+        uint16_t max_fill_w = 96; // 内部有效填充最大宽度 (X: 10 ~ 106)
+
+        // 2. 画出进度条的蓝色外框矩形
+        lcdxx_draw_line(dev, bar_x0, bar_x1, bar_y0, bar_y0, BLUE); // 上边
+        lcdxx_draw_line(dev, bar_x0, bar_x1, bar_y1, bar_y1, BLUE); // 下边
+        lcdxx_draw_line(dev, bar_x0, bar_x0, bar_y0, bar_y1, BLUE); // 左边
+        lcdxx_draw_line(dev, bar_x1, bar_x1, bar_y0, bar_y1, BLUE); // 右边
+
+        // 3. 计算当前数值对应的像素宽度 (防止除以 0)
+        uint16_t fill_w = 0;
+        if (max > min) {
+            fill_w = (uint32_t)(val - min) * max_fill_w / (max - min);
+        }
+
+        // 4. 差分填充内部：左侧实心进度刷 BLUE，右侧空白区刷 WHITE（自动擦除退格残影）
+        if (fill_w > 0) {
+            lcdxx_dma_sync_area_fill(dev, bar_x0 + 2, bar_y0 + 2, bar_x0 + 2 + fill_w, bar_y1 - 2, BLUE);
+        }
+        if (fill_w < max_fill_w) {
+            lcdxx_dma_sync_area_fill(dev, bar_x0 + 2 + fill_w, bar_y0 + 2, bar_x1 - 2, bar_y1 - 2, WHITE);
+        }
+
+        // 5. 在进度条右侧 (X=114) 实时显示百分比或当前值
+        char pct_str[10];
+        uint8_t pct = (max > min) ? ((val - min) * 100 / (max - min)) : 0;
+        // 使用 %-4s 风格补齐空格，防止 "100%" 变成 "95%" 时残留 "%"
+        snprintf(pct_str, sizeof(pct_str), "%3d%%", pct);
+        lcdxx_show_text(dev, 114, 108, pct_str, BLACK, WHITE);
+    }
+        // ==================== 模式 3：普通子菜单浏览 -> 显示页码 [x/x] ====================
+    else
+    {
+        // ★ 页码越界修复 笔记：
+        //   原写法从 x=112 起、最长 "[10/10] "=8字符=64px → 112+64=176>160 越界，
+        //   会触发 lcdxx_show_text 的换行逻辑 y+=16，写到屏幕外。
+        //   改成“右对齐固定 8 字符宽 + 固定起点”：先组串到 tmp，再用 %8s 左侧补空格补齐，
+        //   起点 x = 156 - 8*8 = 92，右边缘恒为 156，既不越界也不会因位数变化留残影。
+        char tmp[16];
+        char info_str[24];
+        snprintf(tmp, sizeof(tmp), "[%d/%d]", UI_Content.cursor + 1, UI_Content.item_count);
+        snprintf(info_str, sizeof(info_str), "%8s", tmp);
+        lcdxx_show_text(dev, 156 - 8 * 8, 108, info_str, BLACK, WHITE);
+        // 删除了原来的空串绘制：lcdxx_show_text(dev, 8, 108, "", BLUE, WHITE);
     }
 }
 
+/* 统一刷新：顶部 + 中部 + 底部 一整套
+   笔记：原来每个事件里都手抄一遍 Clear_x + *_update 五连，重复又容易漏，统一走这里 */
+static void Redraw_Page(lcdxx_dev *dev)
+{
+    Clear_top(dev, WHITE);    top_update(dev);
+    Clear_middle(dev, WHITE); middle_update(dev);
+    Clear_bottom(dev, WHITE); bottom_update(dev);
+}
 
 //旋转事件的处理
+//UI_Content.cur_menu 永远是当前菜单组
+//UI_Content.cur_menu[UI_Content.cursor]    当前菜单项
 void EC11_On_Rotate(lcdxx_dev *dev, int8_t dir) // dir: +1 (顺时针), -1 (逆时针)
 {
+
+
+   const menu_item_t *cur_item = &UI_Content.cur_menu[UI_Content.cursor];
+
+    // 1. 调参模式：锁定游标，增减数值并同步刷新中部数值和底部进度条！
+    if (cur_item->type == Item_Param_int && UI_Content.is_editing == 1)
+    {
+        int16_t *value_c = cur_item->param_ptr;
+        int16_t next_val = *value_c + (cur_item->step * dir);
+
+        // ★ 修复：加上上下限保护！
+        if (next_val > cur_item->max_val) next_val = cur_item->max_val;
+        if (next_val < cur_item->min_val) next_val = cur_item->min_val;
+        *value_c = next_val;
+
+        // ★ 修复：必须刷新中部数字和底部进度条！
+        middle_update(dev);
+        bottom_update(dev);
+        return;
+    }
+
     // 光标循环累加/递减
     UI_Content.cursor = (UI_Content.cursor + dir + UI_Content.item_count) % UI_Content.item_count;
+    //动态计算光标 窗口起始位置
+    update_window_offset(); //要放在游标计算后面
 
-    if (UI_Content.cur_menu == sys_main)
+        // ★ 统一用 Is_Dashboard_Page 判断（笔记：原来写死 cur_menu==sys_main，与 bottom/middle_update 的口径不一致，
+    //   导致 node1_detail/node2_detail 每次旋转都被多余重绘中间看板）
+    //   看板页：中间监控数据不动，只切底部高亮；列表页：中间列表移动高亮 + 底部页码
+    if (Is_Dashboard_Page(UI_Content.cur_menu))
     {
-        // 主界面：转旋钮只让底部的 3 个 Tab 切换高亮！中间 5 行数据不动
-        
         bottom_update(dev);
     }
     else
     {
-        // 子菜单：转旋钮只在中间列表中上下移动高亮行
         middle_update(dev);
+        bottom_update(dev);     //可以显示底部 - 【底部可以用来做页码显示】
     }
 }
 
@@ -285,33 +772,80 @@ void EC11_On_Click(lcdxx_dev *dev)
         UI_Content.cur_menu   = selected->children;  // 指向 node_sub_menu
         UI_Content.item_count = selected->child_count;// 项数变为 2
         UI_Content.cursor     = 0;                   // 子菜单光标默认停在第 0 行
+        UI_Content.win_top =0;  //进入新菜单 win_top归0
+        UI_Content.is_editing = 0; // 确保进入新菜单时不是编辑态
 
-        // 2. 清空并重绘中间和底部！
-        Clear_middle(dev, WHITE);
-        middle_update(dev);    // 中间刷出：Node1详情、Node2详情
+                // 顶部标题 + 中部 + 底部 整套重绘（笔记：抽成 Redraw_Page，消除重复五连）
+        Redraw_Page(dev);
+    }
+    else if(selected->type == Item_Action && selected->action!=NULL)
+    {
+        selected->action();
+    }
+    else if (selected->type == Item_Param_int)
+    {
+        UI_Content.is_editing = (UI_Content.is_editing + 1) % 2;
 
+        // // 如果刚退出编辑态 (1 -> 0)，且绑定了确认回调，立即执行！
+        // if (UI_Content.is_editing == 0 && selected->action != NULL) {
+        //     selected->action();
+        // }
+
+        // ★ 切换模式时清空一次底部，让 [x/x] 和 进度条 干净切换
         Clear_bottom(dev, WHITE);
-        bottom_update(dev);    // 底部刷出：旋转选择 长按返回
+        middle_update(dev);
+        bottom_update(dev);
     }
 }
 
 
 void EC11_On_Long_Press(lcdxx_dev *dev)
 {
-    // 如果不在主菜单，长按就退回主菜单
+
+    // 如果正在调参，长按优先退出调参状态
+    if (UI_Content.is_editing == 1)
+    {
+        UI_Content.is_editing = 0;
+        Clear_bottom(dev, WHITE);
+        middle_update(dev);
+        bottom_update(dev);
+        return;
+    }
+
+    const  menu_item_t * parent_menu = UI_Content.cur_menu[0].parent;
+    uint8_t parent_count = UI_Content.cur_menu[0].parent_count;
+    if(parent_menu != NULL)
+    {
+        UI_Content.cur_menu = parent_menu;
+        UI_Content.item_count = parent_count;
+        UI_Content.win_top  = 0;    //返回新菜单时 顶部置0
+        UI_Content.cursor = 0;  //返回时默认停留在0
+        UI_Content.is_editing = 0;
+
+                Redraw_Page(dev);      // 顶部标题 + 中部 + 底部 整套重绘（笔记：抽成 Redraw_Page）
+    }
+
+
+}
+
+
+
+void EC11_On_Double_Press(lcdxx_dev *dev)
+{
+    // 如果不在主菜单，双击就退回主菜单
     if (UI_Content.cur_menu != sys_main)
     {
-        UI_Content.cur_menu   = sys_main;
+                UI_Content.cur_menu   = sys_main;
         UI_Content.item_count = 3;
         UI_Content.cursor     = 0;
+        UI_Content.win_top    = 0;   // ★ 补：复位顶部滑动窗口
+        UI_Content.is_editing = 0;   // ★ 补：复位编辑态（笔记：原来漏了，双击后 is_editing 仍为1，
+                                     //   属潜伏脏状态，将来一旦在非看板分支读 param_ptr=NULL 就会跑飞）
 
-        Clear_middle(dev, WHITE);
-        middle_update(dev);    // 中间重新刷回 5 行监控看板
-
-        Clear_bottom(dev, WHITE);
-        bottom_update(dev);    // 底部重新刷回 3 个 Tab
+        Redraw_Page(dev);      // 顶部标题 + 中部 + 底部 整套重绘（笔记：抽成 Redraw_Page）
     }
 }
+
 
 void UI_HandleEc11Event(lcdxx_dev *dev, uint8_t event)
 {
@@ -328,7 +862,9 @@ void UI_HandleEc11Event(lcdxx_dev *dev, uint8_t event)
         case single_click:
             EC11_On_Click(dev);      // 单击进入
             break;
-
+        case double_click:
+            EC11_On_Double_Press(dev);  //双击回主菜单
+        break;
         
         case long_press:
             EC11_On_Long_Press(dev); // 长按返回
@@ -346,9 +882,11 @@ void UI_Init(lcdxx_dev *dev)
     // 1. 全屏刷白底（整个系统生命周期只全刷这一次）
     Clear_middle(dev, WHITE);
     Clear_top(dev, WHITE);
-    Clear_bottom(dev, WHITE);
+        Clear_bottom(dev, WHITE);
 
-    // 绘制外边框（向内收缩2像素，确保肉眼完整可见）
+    // 绘制外边框 + 区域分割线（笔记：与 border_refresh() 完全重复，直接复用，只维护一处）
+    border_refresh(dev);
+    /* 原来的内联边框代码（已由 border_refresh 替代，保留备查）：
     // 顶横线 & 底横线
     lcdxx_draw_line(dev, 2, 157, 2,   2,   BLUE);
     lcdxx_draw_line(dev, 2, 157, 125, 125, BLUE);
@@ -358,7 +896,8 @@ void UI_Init(lcdxx_dev *dev)
     // 3. 绘制区域分割横线
     lcdxx_draw_line(dev, 3, 156, 21,  21,  BLUE); // 顶部分割线 (Y=21)
     lcdxx_draw_line(dev, 3, 156, 106, 106, BLUE); // 底部分割线 (Y=106)
-
+    */
+    
     // 3. 初始状态复位
     UI_Content.cur_menu   = sys_main;
     UI_Content.item_count = 3;
@@ -379,18 +918,17 @@ void UI_Periodic_Update(lcdxx_dev *dev)
     // 1. 顶部 RTC 时间永远要更新走时
     top_update(dev);
 
-    // 2. 只有当前停留在【主看板】状态时，中间区域才需要更新温度传感器读数！
-    // 如果用户已经点进了子菜单列表，中间正在显示菜单选项，绝不能把菜单冲掉！
-    if (UI_Content.cur_menu == sys_main)
+        // 2. ★ 修正：只要是【看板页】就更新（sys_main / node1_detail / node2_detail 都算）
+    //    笔记——原来写死 cur_menu==sys_main，导致 node1/node2 详情页进来看板再也不刷新，
+    //    与 Is_Dashboard_Page() 的口径不一致；这里统一用 Is_Dashboard_Page 判断。
+    //    列表页（子菜单）中间显示的是菜单项，绝不能覆盖。
+    if (Is_Dashboard_Page(UI_Content.cur_menu))
     {
-        // 重新格式化传感器数据（这里替换成你的实际传感器变量）
-        sprintf(lcd_label[1], "Node1:正常");
-        sprintf(lcd_label[2], "tem:%dc hem:%d%%",12, 32);
-        sprintf(lcd_label[3], "Node2:正常");
-        sprintf(lcd_label[4], "tem:%dc fan:%d%%",43, 34);
-        sprintf(lcd_label[5], "CAN:正常");
+        // 数据格式化统一走 Format_Dashboard_Data()（和 middle_update 共用同一份逻辑）
+        Format_Dashboard_Data();
 
-        // 直接覆盖打印（注意：不调用 Clear_middle，纯文字覆盖打印绝不闪烁）
+        // 直接覆盖打印（不调用 Clear_middle，纯文字覆盖打印绝不闪烁）
+        // ★ 残影修复：上面已用 %3d 固定宽度，位数变化也不会留下残字（如 hem:100%→hem:61%），无需清底
         for (uint8_t i = 1; i <= 5; i++) {
             uint16_t y = 24 + (i - 1) * 16;
             lcdxx_show_text(dev, 6, y, lcd_label[i], BLACK, WHITE);
@@ -421,3 +959,18 @@ void UI_Periodic_Update(lcdxx_dev *dev)
 - 动态数据: 500ms 周期刷新直接覆写文本，不擦除背景
 
 */
+
+
+void border_refresh(lcdxx_dev *dev)
+{
+        // 绘制外边框（向内收缩2像素，确保肉眼完整可见）
+    // 顶横线 & 底横线
+    lcdxx_draw_line(dev, 2, 157, 2,   2,   BLUE);
+    lcdxx_draw_line(dev, 2, 157, 125, 125, BLUE);
+    // 左竖线 & 右竖线
+    lcdxx_draw_line(dev, 2,   2,   2, 125, BLUE);
+    lcdxx_draw_line(dev, 157, 157, 2, 125, BLUE);
+    // 3. 绘制区域分割横线
+    lcdxx_draw_line(dev, 3, 156, 21,  21,  BLUE); // 顶部分割线 (Y=21)
+    lcdxx_draw_line(dev, 3, 156, 106, 106, BLUE); // 底部分割线 (Y=106)
+}

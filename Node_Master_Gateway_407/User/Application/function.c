@@ -116,6 +116,10 @@ void ecode_trigger(ecode_dev * dev,ecode_state event)
             HAL_GPIO_TogglePin(GPIOE, GPIO_PIN_12);
             xQueueSendFromISR(Ec11_QueueHandle , &event, &TaskWoken);
         break;
+        case double_click:     //双击 
+            HAL_GPIO_TogglePin(GPIOE, GPIO_PIN_8);
+            xQueueSendFromISR(Ec11_QueueHandle , &event, &TaskWoken);
+        break;
     }
     portYIELD_FROM_ISR(TaskWoken);
 }

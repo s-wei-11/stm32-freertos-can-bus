@@ -137,7 +137,7 @@ void MX_FREERTOS_Init(void) {
 
   /* Create the queue(s) */
   /* creation of Ec11_Queue */
-  Ec11_QueueHandle = osMessageQueueNew (16, sizeof(uint8_t), &Ec11_Queue_attributes);
+  Ec11_QueueHandle = osMessageQueueNew (32, sizeof(uint8_t), &Ec11_Queue_attributes);
 
   /* USER CODE BEGIN RTOS_QUEUES */
   /* add queues, ... */

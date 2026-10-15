@@ -118,30 +118,10 @@ void vProcess_task(void *argument)
   uint8_t ec11_event;
   extern osMessageQueueId_t Ec11_QueueHandle;
      UI_Init(&st7735_one);
+     uint8_t edge_brush=0;
   /* Infinite loop */
   for(;;)
   {
-      // xQueueReceive(Ec11_QueueHandle,&ec11_event,portMAX_DELAY);
-      // switch (ec11_event) 
-      // {
-      //     case cw:
-      //       s_printf("队列接收到: CW");
-      //     ;break;
-
-      //     case ccw:
-      //       s_printf("队列接收到: CCW");
-      //     ;break;
-
-      //     case single_click:
-      //       s_printf("队列接收到: single_click");
-      //     ;break;
-
-      //     case long_press:
-      //       s_printf("队列接收到: long_press");
-      //     ;break;
-      // }
-
-// 关键改动：把 portMAX_DELAY 改为 pdMS_TO_TICKS(500)
         // 500ms 内有按键事件：返回 pdPASS；500ms 到了没按键：返回 pdFALSE 超时唤醒
         if (xQueueReceive(Ec11_QueueHandle, &ec11_event, pdMS_TO_TICKS(500)) == pdPASS)
         {
@@ -152,7 +132,29 @@ void vProcess_task(void *argument)
         {
             // 分支 B：超时无操作，周期刷新动态数据（时钟 + 设备温度）
             UI_Periodic_Update(&st7735_one);
+            edge_brush +=1;
+            if(edge_brush >20)
+            {
+              edge_brush=0;
+              border_refresh(&st7735_one);
+            }
+
         }
+
+
+        // // 1. 等待队列：改成 20ms 超时（相当于 50Hz 的刷新心跳）
+        // if (xQueueReceive(Ec11_QueueHandle, &ec11_event, pdMS_TO_TICKS(20)) == pdPASS)
+        // {
+        //     UI_HandleEc11Event(&st7735_one, ec11_event);
+        // }
+        // else
+        // {
+        //     // 2. 超时 20ms 到了：如果不在主界面，就调用动画推进一步！
+        //     if (UI_Content.cur_menu != sys_main)
+        //     {
+        //         UI_Animation_Step(&st7735_one);
+        //     }
+        // }
   }
   /* USER CODE END vprocess_task */
 }

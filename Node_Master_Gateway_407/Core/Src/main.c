@@ -82,7 +82,6 @@ int main(void)
   /* MCU Configuration--------------------------------------------------------*/
 
   /* Reset of all peripherals, Initializes the Flash interface and the Systick. */
-
   HAL_Init();
 
   /* USER CODE BEGIN Init */
@@ -198,7 +197,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
   {
     HAL_IncTick();
   }
-  if (htim->Instance == TIM6) {
+    if (htim->Instance == TIM6) {
        extern ecode_dev ecode_one;  
     ecode_getstate(&ecode_one);
   }

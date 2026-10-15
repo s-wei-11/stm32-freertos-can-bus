@@ -548,6 +548,50 @@ void lcdxx_show_text(lcdxx_dev *dev, uint16_t x_start, tft_line_y line, const ch
 }
 
 
+/**
+ * @brief  显示 16x16 单色图标 (支持自定义前景色与背景色)
+ * @param  dev        屏幕设备结构体指针
+ * @param  x_start    起始 X 坐标 (0 ~ lcd_width-16)
+ * @param  y_start    起始 Y 坐标 (可直接传 line0 ~ line14 或具体像素坐标)
+ * @param  icon_data  32字节图标字模数组指针
+ * @param  fcolor     图标本身的颜色 (RGB565)
+ * @param  bcolor     图标的背景底色 (RGB565)
+ */
+void lcdxx_show_icon(lcdxx_dev *dev, uint16_t x_start, uint16_t y_start, const uint8_t *icon_data, uint16_t fcolor, uint16_t bcolor)
+{
+    // 越界保护
+    if (x_start + 16 > dev->lcd_width || y_start + 16 > dev->lcd_height) return;
+
+    // 1. 框定 16x16 硬件显存窗口 (内部已自动计算 x_offset 和 y_offset)
+    lcdxx_setwindows(dev, x_start, x_start + 15, y_start, y_start + 15);
+    dc_high(dev); // 拉高 DC 发送数据
+    cs_low(dev);  // 拉低 CS 选中设备
+
+    // 2. 预先拆分高低字节，避免在 256 次循环内重复移位计算，提高刷屏速度
+    uint8_t fh = fcolor >> 8, fl = fcolor & 0xFF;
+    uint8_t bh = bcolor >> 8, bl = bcolor & 0xFF;
+
+    // 3. 解析 32 字节阴码顺向数据并推入 SPI
+    for (uint8_t i = 0; i < 32; i++) 
+    {
+        uint8_t data = icon_data[i];
+        for (uint8_t j = 0; j < 8; j++) 
+        {
+            if (data & (0x80 >> j)) // 比特位为 1，画图标颜色
+            {
+                spi_swap(dev, fh);
+                spi_swap(dev, fl);
+            }
+            else                    // 比特位为 0，画背景底色
+            {
+                spi_swap(dev, bh);
+                spi_swap(dev, bl);
+            }
+        }
+    }
+    cs_high(dev); // 传输结束拉高 CS
+}
+
 
 void lcdxx_show_image(lcdxx_dev *dev, uint16_t width, uint16_t heigth, const uint8_t *image_data)
 {
