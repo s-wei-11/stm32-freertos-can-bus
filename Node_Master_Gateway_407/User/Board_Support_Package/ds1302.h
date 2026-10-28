@@ -40,7 +40,7 @@ typedef struct
     uint8_t hour;
     uint8_t min;
     uint8_t sec;
-    uint8_t week;
+    uint8_t week;       //1~7
 }date_t;
 
 typedef struct {

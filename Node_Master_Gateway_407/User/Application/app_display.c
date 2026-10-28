@@ -1,5 +1,8 @@
 #include "app_display.h"
 #include "FreeRTOS.h"
+#include "can.h"
+#include "can_middle.h"
+#include "node_param.h"
 #include "queue.h"
 #include "cmsis_os2.h"
 #include "ff.h"
@@ -16,17 +19,24 @@
 #include "function.h"
 #include "FreeRTOSConfig.h"
 #include <stdio.h>
+#include <string.h>
 #include "ecode.h"
 #include "key.h"
 #include "ds1302.h"
 #include "menu.h"
+#include "can_app.h"
 
 //任务中优先级最高
 void vCont_task(void *argument)
 {
   /* USER CODE BEGIN vCont_task */
   frtos_app_init();
-    TickType_t now_tick = xTaskGetTickCount();  //获取当前tick
+  TickType_t now_tick = xTaskGetTickCount();  //获取当前tick
+
+  if(!Can_Init(&hcan1))
+  {
+    HAL_GPIO_TogglePin(GPIOE, GPIO_PIN_8);
+  }
   /* Infinite loop */
   for(;;)
   {
@@ -50,12 +60,11 @@ void vUI_task(void *argument)
   TickType_t now_tick = xTaskGetTickCount();  //获取当前tick
   for(;;)
   {
-      // HAL_GPIO_TogglePin(GPIOE, GPIO_PIN_8); // 心跳 LED
+  
       Ds1302_Update_Time(&ds1302_one);  //更新ds1302对象数据
-   //   s_printf("date:20%d-%d-%d\n\t%d-%d-%d | 周%d",ds1302_one.time_data.year,ds1302_one.time_data.mon,ds1302_one.time_data.day,
-  //    ds1302_one.time_data.hour,ds1302_one.time_data.min,ds1302_one.time_data.sec,ds1302_one.time_data.week);
-    //  UI_display(&st7735_one);
-       vTaskDelayUntil(&now_tick, pdMS_TO_TICKS(900)); //绝对延时阻塞
+    //  uint8_t io[8]={0x11};
+   //   Can_TxStdData(&hcan1, 0x121,io , 1);
+      vTaskDelayUntil(&now_tick, pdMS_TO_TICKS(900)); //绝对延时阻塞
   }
   /* USER CODE END UI_display_task */
 }
@@ -63,38 +72,45 @@ void vUI_task(void *argument)
 
 
 //要注意栈溢出
-  FATFS SD;       //
-    FIL file_one;   //定义文件句柄 字节过大不可放入task中 容易撑爆栈内存 有几百字节 
-
+FATFS SD;       //
+FIL file_one;   //定义文件句柄 字节过大不可放入task中 容易撑爆栈内存 有几百字节 
 
 char tfread_buffer[128] __attribute__((aligned(4)))= {0}; //tf卡读取 接收缓冲区（确保清零） 注意内存对齐
 void vData_task(void *argument)
 {
-  /* USER CODE BEGIN data_acquire */
-   
-  extern FATFS SD;
-  extern FIL file_one;
-  FRESULT res;    //存储函数失败/成功结果
-  vTaskDelay(500);
+    /* USER CODE BEGIN data_acquire */
+    
+    extern FATFS SD;
+    extern FIL file_one;
+    FRESULT res;    //存储函数失败/成功结果
+    vTaskDelay(500);
 
-  res=f_mount(&SD, "0:", 1);  //立即挂载
-  if(res!=FR_OK)s_printf("f_mount:err");
-  UINT bw;
+    res=f_mount(&SD, "0:", 1);  //立即挂载
+    if(res!=FR_OK)s_printf("f_mount:err");
+    UINT bw;
 
-  res=f_open(&file_one, "0:/sha_dan.txt",FA_CREATE_ALWAYS | FA_WRITE );
-  if(res!=FR_OK)s_printf("f_open:err");
-  char data[]="周子弱大傻蛋！！！！";
+    res=f_open(&file_one, "0:/sha_dan.txt",FA_CREATE_ALWAYS | FA_WRITE );
+    if(res!=FR_OK)s_printf("f_open:err");
+    char data[]="周子弱大傻蛋！！！！";
+
+    res=f_write(&file_one, data, strlen(data), &bw);
+    if(res!=FR_OK)s_printf("f_write:err"),s_printf("write res=%d bw=%d\r\n", res, bw);
+    res=f_close(&file_one);
+    if(res!=FR_OK)s_printf("f_close:err");
 
 
-  res=f_write(&file_one, data, strlen(data), &bw);
-  if(res!=FR_OK)s_printf("f_write:err"),s_printf("write res=%d bw=%d\r\n", res, bw);
-  res=f_close(&file_one);
-  if(res!=FR_OK)s_printf("f_close:err");
-  /* Infinite loop */
+    /* Infinite loop */
   for(;;)
   {
- //lcdxx_fill(&st7735_one, RED);
-  if (res==FR_OK) {
+
+
+      osDelay(1000);
+  }
+    /* USER CODE END data_acquire */
+}
+
+
+  /* if (res==FR_OK) {
     UINT br;  //用来记录实际读了多少字节
   //  s_printf("写入成功,写了%d字节\r\n",bw);
     f_open(&file_one, "0:/sha_dan.txt", FA_READ);
@@ -102,11 +118,7 @@ void vData_task(void *argument)
     tfread_buffer[br] = '\0';
    // s_printf("\r\n读取成功-内容为:\r\n \t%s | 字节数为%d",tfread_buffer,br);
     f_close(&file_one);
-  }
-    osDelay(1000);
-  }
-  /* USER CODE END data_acquire */
-}
+  } */
 
 /*
   业务处理task       
@@ -122,11 +134,19 @@ void vProcess_task(void *argument)
   /* Infinite loop */
   for(;;)
   {
-        // 500ms 内有按键事件：返回 pdPASS；500ms 到了没按键：返回 pdFALSE 超时唤醒
-        if (xQueueReceive(Ec11_QueueHandle, &ec11_event, pdMS_TO_TICKS(500)) == pdPASS)
+        uint32_t notify_value=0;
+        if(xTaskNotifyWait(0,UINT32_MAX,&notify_value,500)==pdTRUE) //判断是否接收成功
         {
-            // 分支 A：有旋钮操作，处理光标移动或页面切换
-            UI_HandleEc11Event(&st7735_one, ec11_event);
+            if ((notify_value & ec11_event_notify)) 
+            {
+               
+               while(xQueueReceive(Ec11_QueueHandle, &ec11_event, 0)==pdTRUE)   //如果存在之间等他跑完-用if一次只能拿一次事件
+               {
+                    // 分支 A：有旋钮操作，处理光标移动或页面切换
+                    UI_HandleEc11Event(&st7735_one, ec11_event);  
+               }
+            }
+
         }
         else
         {
@@ -138,24 +158,53 @@ void vProcess_task(void *argument)
               edge_brush=0;
               border_refresh(&st7735_one);
             }
-
         }
 
-
-        // // 1. 等待队列：改成 20ms 超时（相当于 50Hz 的刷新心跳）
-        // if (xQueueReceive(Ec11_QueueHandle, &ec11_event, pdMS_TO_TICKS(20)) == pdPASS)
-        // {
-        //     UI_HandleEc11Event(&st7735_one, ec11_event);
-        // }
-        // else
-        // {
-        //     // 2. 超时 20ms 到了：如果不在主界面，就调用动画推进一步！
-        //     if (UI_Content.cur_menu != sys_main)
-        //     {
-        //         UI_Animation_Step(&st7735_one);
-        //     }
-        // }
   }
   /* USER CODE END vprocess_task */
 }
 
+extern osMessageQueueId_t Can_queueHandle;  //can消息队列
+void vCan_task(void *argument)
+{
+  /* USER CODE BEGIN vCan_task */
+  /* Infinite loop */
+  for(;;)
+  {
+
+        Can_data temporary_data;  
+        if(xQueueReceive(Can_queueHandle,&temporary_data , portMAX_DELAY)==pdTRUE)
+        {
+            uint8_t buf_data[8];
+            memcpy(buf_data, temporary_data.Data, (uint8_t)temporary_data.C_id_t.DLC); //搬运对应字节数
+
+            switch (temporary_data.C_id_t.StdId)  // 收到从节点二数据-状态
+            {
+                case 0x202:   //从节点数据接收状态 - 回应帧 （数据位只有一个）
+         
+                    if(temporary_data.Data[0]==1)   //接收成功
+                    {
+                      if(param_save(&g_param))  UI_Commit_Send_State(SEND_ST_OK) ;  // 存储成功后 - 回应接收成功
+                    }
+                    else if(temporary_data.Data[0]==0xe1)  //有雨 无法开窗 下发失败
+                    {
+                      //打入失败标志-且 还需 将设定的参数 修改一下
+                      g_param.node2_cont_p[2]=0;  //将百叶窗显示值 修改为0 【 有雨无法开窗 】
+                      UI_Commit_Send_State( SEND_ST_ERR_RAIN) ; 
+                    }
+                    else if(temporary_data.Data[0]==0xe2)  // 从节点2参数存储失败
+                    {
+                      UI_Commit_Send_State( SEND_ST_ERR_EEPROM) ; 
+                    }
+                    break;
+
+                case 0x220:     //从节点二-周期性状态汇报
+                memcpy(&node2_state,temporary_data.Data,8); 
+                UI_Notify_CAN_Fault(node2_state.temp_level); //通知顶部绘画
+                /*  待完善 需要加消息通知或消息队列-通知异常记录  */
+                break;
+            }
+        }
+  }
+  /* USER CODE END vCan_task */
+}

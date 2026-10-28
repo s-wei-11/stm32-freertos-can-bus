@@ -25,7 +25,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include "can_middle.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -75,10 +75,10 @@ const osThreadAttr_t Device_attributes = {
   .stack_size = 256 * 4,
   .priority = (osPriority_t) osPriorityLow,
 };
-/* Definitions for Button_Queue */
-osMessageQueueId_t Button_QueueHandle;
-const osMessageQueueAttr_t Button_Queue_attributes = {
-  .name = "Button_Queue"
+/* Definitions for Can_data */
+osMessageQueueId_t Can_dataHandle;
+const osMessageQueueAttr_t Can_data_attributes = {
+  .name = "Can_data"
 };
 
 /* Private function prototypes -----------------------------------------------*/
@@ -116,8 +116,8 @@ void MX_FREERTOS_Init(void) {
   /* USER CODE END RTOS_TIMERS */
 
   /* Create the queue(s) */
-  /* creation of Button_Queue */
-  Button_QueueHandle = osMessageQueueNew (8, sizeof(uint8_t), &Button_Queue_attributes);
+  /* creation of Can_data */
+  Can_dataHandle = osMessageQueueNew (16, sizeof(Can_data_buff), &Can_data_attributes);
 
   /* USER CODE BEGIN RTOS_QUEUES */
   /* add queues, ... */

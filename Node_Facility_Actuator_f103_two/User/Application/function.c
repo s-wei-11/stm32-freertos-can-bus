@@ -10,12 +10,12 @@
 #include "tim.h"
 #include <stdlib.h> // 提供 abs() 绝对值函数
 
-//雨水检测设备默认为 1为无雨 0为有雨 这里反转一下
+//雨水检测设备默认为 1为无雨 0为有雨 【 这里反转一下- 1有雨 0 晴天 】
 // #define rain_check (!!(GPIOB->IDR&GPIO_PIN_1))
 #define rain_check (!(GPIOB->IDR & GPIO_PIN_1))
 
-node2_total_state node2_state; //定义总状态对象
-node2_threshold threshold_one;  //定义阈值对象
+volatile node2_total_state node2_state; //定义总状态对象
+volatile node2_threshold threshold_one;  //定义阈值对象
 
 extern eeprom_t       eeprom_one; // 你的 EEPROM 对象
 extern Stepper_28BYJ48_t  g_motor;  // 你的步进电机对象
@@ -38,8 +38,8 @@ void node2_device_init()
         threshold_one.temp_lev2_thresh = 40; // 40℃
         threshold_one.temp_lev3_thresh = 50; // 50℃
         
-        threshold_one.timeout_lev2_s   = 60; // 60秒
-        threshold_one.timeout_lev3_s   = 30; // 30秒
+        threshold_one.timeout_lev2_min   = 60; // 60秒
+        threshold_one.timeout_lev3_min   = 30; // 30秒
 
         threshold_one.hys_val          = 2;  // 2℃ 回差
         
@@ -51,7 +51,7 @@ void node2_device_init()
     node2_state.current_temp           = 250;           // 默认假定 25.0℃，等待传感器首次刷新
     node2_state.rain_state             = rain_check;
     node2_state.work_mode              = node2_auto;    // 默认自动模式
-    node2_state.temp_level             = normal;        // 默认正常工况
+    node2_state.temp_level             = temp_normal;        // 默认正常工况
     node2_state.louver_target_percent  = 0;             // 百叶窗目标：全关
     node2_state.louver_current_percent = 0;             // 百叶窗当前：全关
     node2_state.fan_pwm_precent        = 0;             // 风扇：0%
@@ -70,12 +70,14 @@ void node2_device_init()
  * 
  * @param dev   传入状态更新结构体
  */
-void node2_state_update(node2_total_state * dev)
+void node2_state_update(volatile node2_total_state * dev)
 {
+    // 实时更新雨水状态 - [ 为了响应雨水优先级状态 这里雨水 始终需要更新 ]
+    node2_state.rain_state = rain_check;
+
     if(dev->work_mode == node2_manual)return;   //手动模式下不执行自动逻辑
 
-    // 实时更新雨水状态
-    node2_state.rain_state = rain_check;
+
 
     uint16_t cur_t = node2_state.current_temp; // 当前温度 (x10)
     
@@ -84,6 +86,16 @@ void node2_state_update(node2_total_state * dev)
     uint16_t t_l2 = threshold_one.temp_lev2_thresh * 10; // 如 400 (40.0℃)
     uint16_t t_l3 = threshold_one.temp_lev3_thresh * 10; // 如 500 (50.0℃)
     uint16_t hys  = threshold_one.hys_val * 10;          // 如 20  (2.0℃)
+
+    /* ★ 修改 2026-10：滞回值不能比阈值本身还大。
+     *   下面是 uint16 减法，例如一级阈值 10℃、滞回 20℃ 时：
+     *       t_l1 - hys = 100 - 200 = 65436（下溢）
+     *   于是 "cur_t < (t_l1 - hys)" 永远成立，状态会在 lev1 和 normal 之间
+     *   每 200ms 跳一次，风扇/百叶窗跟着反复启停。
+     *   这里把滞回夹到一级阈值的一半：既保留滞回的作用，又保证减法不会下溢。 */
+    if (hys > (uint16_t)(t_l1 / 2U)) {
+        hys = (uint16_t)(t_l1 / 2U);
+    }
 
 
     // 系统运行时间戳   
@@ -96,7 +108,7 @@ void node2_state_update(node2_total_state * dev)
     //第一个switch也不是100%就一定执行 会进入分支 具体状态是否更新和温度相关
     switch (node2_state.temp_level) //更具当前等级来
     {
-        case normal :   //从normal开始 判定什么情况下升级到对应等级
+        case temp_normal :   //从normal开始 判定什么情况下升级到对应等级
             if(cur_t >= t_l1)       //如果当前温度大于阈值1 
             {
                 next_state = temp_high_lev1;    //下次状态更新为 lev1
@@ -110,7 +122,7 @@ void node2_state_update(node2_total_state * dev)
             }
             else if(cur_t < (t_l1 - hys))   //减去回滞值
             {
-                next_state = normal;
+                next_state = temp_normal;
             }
         ;break;
 
@@ -148,7 +160,7 @@ void node2_state_update(node2_total_state * dev)
         // 1. 二级高温持续超时 -> 强升三级
         if (node2_state.temp_level == temp_high_lev2)
         {
-            if (stay_duration_ms >= (threshold_one.timeout_lev2_s * 1000UL))
+            if (stay_duration_ms >= (threshold_one.timeout_lev2_min * 1000UL*60ul))
             {
                 next_state = temp_high_lev3; // 超时强行升级
             }
@@ -156,7 +168,7 @@ void node2_state_update(node2_total_state * dev)
         // 2. 三级高温持续超时 -> 触发冷却异常
         else if (node2_state.temp_level == temp_high_lev3)
         {
-            if (stay_duration_ms >= (threshold_one.timeout_lev3_s * 1000UL))
+            if (stay_duration_ms >= (threshold_one.timeout_lev3_min * 1000UL*60ul))
             {
                 next_state = temp_abnormal;  // 标记异常
                 // 发送 CAN 紧急帧（只在初次切入时发送一次）
@@ -228,6 +240,14 @@ void node2_apply_outputs(void)
         // 2. 确定第 2 维：当前几级温度？
         uint8_t t_idx = (uint8_t)node2_state.temp_level;
 
+        /* ★ 修改 2026-10：查表前先夹一下下标。
+         *   t_idx 直接拿来当 g_output_matrix 的第二维，一旦 temp_level 被写坏
+         *   （越界值、内存被踩），这里就是一次数组越界读，读出来的开度/转速是随机数，
+         *   电机会照着乱走。夹回 temp_normal 最安全，代价只有一次比较。 */
+        if (t_idx > (uint8_t)temp_abnormal) {
+            t_idx = (uint8_t)temp_normal;
+        }
+
         // 3. 从对应的表格里直接提走执行参数
         node2_state.louver_target_percent = g_output_matrix[w_idx][t_idx][ACT_LOUVER];
         node2_state.fan_pwm_precent       = g_output_matrix[w_idx][t_idx][ACT_FAN];
@@ -244,7 +264,7 @@ void node2_apply_outputs(void)
 }
 
 
-void get_temp(node2_total_state * dev,Ds18bxx_t * ds18b20_t)
+void get_temp(volatile node2_total_state * dev,Ds18bxx_t * ds18b20_t)
 {
     float current_temperature;
     static uint8_t fail_count=0;
@@ -254,6 +274,17 @@ void get_temp(node2_total_state * dev,Ds18bxx_t * ds18b20_t)
         if (DS18B20_ReadTemp(ds18b20_t, &current_temperature))
         {
                 fail_count=0;    //成功就清除
+                /* ★ 修改 2026-10：负温度不能直接转 uint16_t。
+                 *   current_temp 是 uint16_t（存的是 0.1℃ 单位、范围 0~6553.5℃），
+                 *   -10℃ 一律转会变成 65436 → 主节点看板显示 "6543.6c"，
+                 *   而且温度等级判断会因为"超大值"直接冲到三级高温、开窗+风扇全开。
+                 *   DS18B20 没接好时也常读到 -127℃，同样会被这里挡住。
+                 *   本项目是室内环境监控，负温按 0℃ 处理；以后真要显示负温，
+                 *   得把 current_temp 改成 int16_t，并同步改主节点的同名字段。 */
+                if (current_temperature < 0.0f)
+                {
+                    current_temperature = 0.0f;
+                }
                 dev->current_temp=(uint16_t)(current_temperature*10);   //数值扩大10倍  存入总状态里面去
                 // 将 current_temperature 打包发送至 CAN 报文队列
                 safe_printf("Current temperature: %.1f°C\r\n", current_temperature);
@@ -272,8 +303,11 @@ void get_temp(node2_total_state * dev,Ds18bxx_t * ds18b20_t)
     }
 }
 
-// 假设百叶窗从 0% (全关) 到 100% (全开) 对应转动 360 度
-// 直接复用你驱动里的 Stepper_AngleToSteps 计算 360 度的总步数
+/* ★ 修改 2026-10：注释和代码原来对不上 —— 注释写"0%~100% 对应 360 度"，
+ *   代码用的是 180 度。这里按代码为准把注释改成 180°，说明以源码为准。
+ *   如果机械上确实是 0~360°，把下面这个 180 改回 360 即可，其它地方不用动；
+ *   但要确认清楚：这个宏决定"百分比 → 步数"的换算比例，
+ *   写错会让开度显示和实际叶片位置对不上（显示 50% 实际只开 1/4）。 */
 #define LOUVER_FULL_OPEN_STEPS   ((uint16_t)Stepper_AngleToSteps(180))
 
 /**
@@ -303,7 +337,7 @@ void Stepper_Zero_Calibrate(void)
  * @param  target_percent: 目标开度百分比 (0, 30, 70, 100)
  * @note   在 FreeRTOS 任务中周期调用，只在目标发生变化时才驱动电机
  */
-void Stepper_Louver_Control(node2_total_state *obj)
+void Stepper_Louver_Control(volatile node2_total_state *obj)
 {
     
      if(obj->louver_target_percent > 100) obj->louver_target_percent = 100; //最高100开度

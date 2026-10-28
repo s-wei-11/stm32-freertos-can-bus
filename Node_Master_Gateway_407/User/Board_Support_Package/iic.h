@@ -4,15 +4,6 @@
 #include <stdint.h>
 
 
-/*
-void iic_start(void);
-void iic_stop(void);
-void iic_send_byte(uint8_t data);
-uint8_t iic_receive_byte(void);
-void iic_send_ack(uint8_t x);
-uint8_t iic_receive_ack(void);
-*/
-
 
 //核心任务是解决引脚复用 以及增加通信速率可控模式
 typedef  struct{

@@ -69,18 +69,10 @@ void Error_Handler(void);
 #define stepper_motorlA2_GPIO_Port GPIOA
 #define stepper_motorlA3_Pin GPIO_PIN_3
 #define stepper_motorlA3_GPIO_Port GPIOA
+#define ds18b20_Pin GPIO_PIN_0
+#define ds18b20_GPIO_Port GPIOB
 #define RAIN_CHECK_Pin GPIO_PIN_1
 #define RAIN_CHECK_GPIO_Port GPIOB
-#define BUTTON_Pin GPIO_PIN_13
-#define BUTTON_GPIO_Port GPIOB
-#define BUTTONB14_Pin GPIO_PIN_14
-#define BUTTONB14_GPIO_Port GPIOB
-#define BUTTONB15_Pin GPIO_PIN_15
-#define BUTTONB15_GPIO_Port GPIOB
-#define LCD_BLK_Pin GPIO_PIN_8
-#define LCD_BLK_GPIO_Port GPIOB
-#define DS18B20_Pin GPIO_PIN_9
-#define DS18B20_GPIO_Port GPIOB
 
 /* USER CODE BEGIN Private defines */
 

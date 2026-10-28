@@ -124,3 +124,44 @@ bool eeprom_write(eeprom_t *dev,uint16_t write_position,const uint8_t * p_buf,ui
 3. 移动账本：总量扣掉 chunk，地址向前加 chunk，指针向前推 chunk
 */
 
+void I2C2_Hardware_Recovery(void)
+{
+    GPIO_InitTypeDef GPIO_InitStruct = {0};
+
+    /* 1. 先反初始化 HAL I2C2，将 hi2c2.State 状态机打回 HAL_I2C_STATE_RESET */
+    HAL_I2C_DeInit(&hi2c2);
+
+    /* 2. 从 RCC 寄存器层面强制复位 I2C2 外设，彻底清除锁死的 BUSY/ARLO/BERR 标志 */
+    __HAL_RCC_I2C2_FORCE_RESET();
+    for (volatile int d = 0; d < 200; d++);
+    __HAL_RCC_I2C2_RELEASE_RESET();
+
+    /* 3. 临时将 PB10(SCL) / PB11(SDA) 设为普通开漏输出，发 9 个脉冲解开可能卡死的从机 */
+    GPIO_InitStruct.Pin   = GPIO_PIN_10 | GPIO_PIN_11;
+    GPIO_InitStruct.Mode  = GPIO_MODE_OUTPUT_OD;
+    GPIO_InitStruct.Pull  = GPIO_NOPULL;
+    GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_HIGH;
+    HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
+
+    /* 释放 SDA (拉高)，并在 SCL 上手动翻转 9 个时钟脉冲 */
+    HAL_GPIO_WritePin(GPIOB, GPIO_PIN_11, GPIO_PIN_SET);
+    for (uint8_t i = 0; i < 9; i++) {
+        HAL_GPIO_WritePin(GPIOB, GPIO_PIN_10, GPIO_PIN_RESET);
+        for (volatile int d = 0; d < 200; d++);
+        HAL_GPIO_WritePin(GPIOB, GPIO_PIN_10, GPIO_PIN_SET);
+        for (volatile int d = 0; d < 200; d++);
+    }
+
+    /* 产生一个模拟 STOP 信号：SCL 高电平时，SDA 从低变高 */
+    HAL_GPIO_WritePin(GPIOB, GPIO_PIN_10, GPIO_PIN_RESET);
+    for (volatile int d = 0; d < 200; d++);
+    HAL_GPIO_WritePin(GPIOB, GPIO_PIN_11, GPIO_PIN_RESET);
+    for (volatile int d = 0; d < 200; d++);
+    HAL_GPIO_WritePin(GPIOB, GPIO_PIN_10, GPIO_PIN_SET);
+    for (volatile int d = 0; d < 200; d++);
+    HAL_GPIO_WritePin(GPIOB, GPIO_PIN_11, GPIO_PIN_SET);
+    for (volatile int d = 0; d < 200; d++);
+
+    /* 4. 重新调用 CubeMX 生成的初始化函数，恢复 GPIO_MODE_AF_OD 及 I2C2 外设配置 */
+    MX_I2C2_Init();
+}

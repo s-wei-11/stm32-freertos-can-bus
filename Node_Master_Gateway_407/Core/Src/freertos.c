@@ -26,6 +26,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include <stdio.h>
+#include "can_app.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -75,10 +76,22 @@ const osThreadAttr_t Process_Task_attributes = {
   .stack_size = 256 * 4,
   .priority = (osPriority_t) osPriorityLow,
 };
+/* Definitions for Can_task */
+osThreadId_t Can_taskHandle;
+const osThreadAttr_t Can_task_attributes = {
+  .name = "Can_task",
+  .stack_size = 256 * 4,
+  .priority = (osPriority_t) osPriorityLow,
+};
 /* Definitions for Ec11_Queue */
 osMessageQueueId_t Ec11_QueueHandle;
 const osMessageQueueAttr_t Ec11_Queue_attributes = {
   .name = "Ec11_Queue"
+};
+/* Definitions for Can_queue */
+osMessageQueueId_t Can_queueHandle;
+const osMessageQueueAttr_t Can_queue_attributes = {
+  .name = "Can_queue"
 };
 
 /* Private function prototypes -----------------------------------------------*/
@@ -90,6 +103,7 @@ void vCont_task(void *argument);
 void vUI_task(void *argument);
 void vData_task(void *argument);
 void vProcess_task(void *argument);
+void vCan_task(void *argument);
 
 void MX_FREERTOS_Init(void); /* (MISRA C 2004 rule 8.1) */
 
@@ -139,6 +153,9 @@ void MX_FREERTOS_Init(void) {
   /* creation of Ec11_Queue */
   Ec11_QueueHandle = osMessageQueueNew (32, sizeof(uint8_t), &Ec11_Queue_attributes);
 
+  /* creation of Can_queue */
+  Can_queueHandle = osMessageQueueNew (32, sizeof(Can_data), &Can_queue_attributes);
+
   /* USER CODE BEGIN RTOS_QUEUES */
   /* add queues, ... */
   /* USER CODE END RTOS_QUEUES */
@@ -155,6 +172,9 @@ void MX_FREERTOS_Init(void) {
 
   /* creation of Process_Task */
   Process_TaskHandle = osThreadNew(vProcess_task, NULL, &Process_Task_attributes);
+
+  /* creation of Can_task */
+  Can_taskHandle = osThreadNew(vCan_task, NULL, &Can_task_attributes);
 
   /* USER CODE BEGIN RTOS_THREADS */
   /* add threads, ... */
@@ -236,6 +256,24 @@ __weak void vProcess_task(void *argument)
     osDelay(1);
   }
   /* USER CODE END vProcess_task */
+}
+
+/* USER CODE BEGIN Header_vCan_task */
+/**
+* @brief Function implementing the Can_task thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_vCan_task */
+__weak void vCan_task(void *argument)
+{
+  /* USER CODE BEGIN vCan_task */
+  /* Infinite loop */
+  for(;;)
+  {
+    osDelay(1);
+  }
+  /* USER CODE END vCan_task */
 }
 
 /* Private application code --------------------------------------------------*/

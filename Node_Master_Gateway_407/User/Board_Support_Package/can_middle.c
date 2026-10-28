@@ -1,8 +1,9 @@
-#include "can_app.h"
+﻿#include "can_middle.h"
 #include "stm32f4xx_hal_can.h"
 #include "stm32f4xx_hal_def.h"
 #include <stdbool.h>
 #include <stdint.h>
+
 
 
 
@@ -15,33 +16,69 @@
  */
 bool Can_Init(CAN_HandleTypeDef *hcan)
 {
-     CAN_FilterTypeDef filter_zero;
-     filter_zero.FilterActivation=CAN_FILTER_ENABLE ;  //开启过滤器
-     filter_zero.FilterBank   = 0; //指定编号
-     filter_zero.SlaveStartFilterBank = 14;  //103只有14个
-     filter_zero.FilterFIFOAssignment = 0; //进入fifo0
-     //全通模式
-     filter_zero.FilterIdHigh = 0x001<<5; //id1         //[ 0000-0000-0001 00000]
-     filter_zero.FilterIdLow =0x000<<5;   //id2
+ CAN_FilterTypeDef sFilterConfig;
 
-     //只要 id1 且为标准数据帧
-     filter_zero.FilterMaskIdHigh = (0x7ff<<5)|(0x10); //id1掩码   //[ 1111 1111 1111 | 1 0 000]0x10
-     filter_zero.FilterMaskIdLow = 0xffff;  //id2掩码
-     filter_zero.FilterMode = CAN_FILTERMODE_IDMASK;
-     filter_zero.FilterScale = CAN_FILTERSCALE_16BIT;   //16位
-     if(HAL_CAN_ConfigFilter(hcan,&filter_zero) != HAL_OK)goto error;
+    /* =========================================================================
+     * 1. 配置 FilterBank 0 -> 关联到 RX_FIFO0 (用于接收异常/紧急/恢复帧)
+     *    目标 ID 范围: 0x200 ~ 0x20F (包含 0x202 ~ 0x20E)
+     * ========================================================================= */
+    sFilterConfig.FilterBank           = 0;                     // 使用 Bank 0
+    sFilterConfig.FilterMode           = CAN_FILTERMODE_IDMASK; // 掩码模式
+    sFilterConfig.FilterScale          = CAN_FILTERSCALE_16BIT; // 16 位宽
+    sFilterConfig.FilterFIFOAssignment = CAN_FILTER_FIFO0;      // 导向 FIFO0
+    sFilterConfig.FilterActivation     = CAN_FILTER_ENABLE;
+    sFilterConfig.SlaveStartFilterBank = 14;                    // CAN2 起始 Bank
 
-     //使能我需要的中断
-     if(HAL_CAN_ActivateNotification(hcan,CAN_IT_RX_FIFO0_MSG_PENDING) != HAL_OK)goto error ;
+    // 标准帧 ID 左移 5 位对齐 [15:5]
+    sFilterConfig.FilterIdHigh         = (0x200 << 5);          // 匹配目标: 0x200
+    sFilterConfig.FilterMaskIdHigh     = (0x7F0 << 5);          // 匹配前 7 位 (0x200 ~ 0x20F)
 
-     //进入工作模式
-     if(HAL_CAN_Start(hcan) != HAL_OK)goto error;
-    
-     return true;
+    // 不使用第二个 16 位过滤器，设为 0
+    sFilterConfig.FilterIdLow          = 0x0000;
+    sFilterConfig.FilterMaskIdLow      = 0xffff;
+
+    if (HAL_CAN_ConfigFilter(hcan, &sFilterConfig) != HAL_OK) {
+        goto error;
+    }
+
+    /* =========================================================================
+     * 2. 配置 FilterBank 1 -> 关联到 RX_FIFO1 (用于接收从节点 1/2 的普通信息帧)
+     *    目标 ID 范围: 0x210 ~ 0x22F (基准 0x200, 高 3 位相同)
+     * ========================================================================= */
+    sFilterConfig.FilterBank           = 1;                     // 使用 Bank 1，防止覆盖 Bank 0！
+    sFilterConfig.FilterFIFOAssignment = CAN_FILTER_FIFO1;      // 导向 FIFO1
+
+    sFilterConfig.FilterIdHigh         = (0x200 << 5);          // 匹配目标: 0x200
+    sFilterConfig.FilterMaskIdHigh     = (0x700 << 5);          // 仅比对高 3 位 (0x200 ~ 0x2FF 均可通过)
+
+    sFilterConfig.FilterIdLow          = 0x0000;
+    sFilterConfig.FilterMaskIdLow      = 0xffff;
+
+    if (HAL_CAN_ConfigFilter(hcan, &sFilterConfig) != HAL_OK) {
+        goto error;
+    }
+
+    /* =========================================================================
+     * 3. 开启 FIFO0 和 FIFO1 的消息挂起中断 (Message Pending)
+     * ========================================================================= */
+    if (HAL_CAN_ActivateNotification(hcan, CAN_IT_RX_FIFO0_MSG_PENDING) != HAL_OK) {
+        goto error;
+    }
+    if (HAL_CAN_ActivateNotification(hcan, CAN_IT_RX_FIFO1_MSG_PENDING) != HAL_OK) {
+        goto error;
+    }
+
+    /* =========================================================================
+     * 4. 启动 CAN 控制器
+     * ========================================================================= */
+    if (HAL_CAN_Start(hcan) != HAL_OK) {
+        goto error;
+    }
+
+    return true;
 
 error:
-     return false;
-     //Error_Handler();
+    return false;
 }
 
 
@@ -93,7 +130,7 @@ bool Can_TxStdData(CAN_HandleTypeDef *hcan, uint16_t Tx_ID, const uint8_t *pTxDa
     uint32_t Txmail_id = 0;                // 保存硬件分配的发送邮箱号（0/1/2） ………可以不用但是不能没有
 
     // 1. 安全检查：参数合法性与发送邮箱判空
-    if (hcan == NULL || canTx_scale > 8 || HAL_CAN_GetTxMailboxesFreeLevel(hcan) == 0)
+    if (hcan == NULL || canTx_scale > 8 || HAL_CAN_GetTxMailboxesFreeLevel(hcan) == 0)  //最后一个api为查询 邮箱是否有空闲位置；避免发送失败
     {
         return false;
     }
@@ -125,7 +162,7 @@ bool Can_TxStdData(CAN_HandleTypeDef *hcan, uint16_t Tx_ID, const uint8_t *pTxDa
 bool Can_TxExtData(CAN_HandleTypeDef *hcan, uint32_t Tx_ID, const uint8_t *pTxData, uint8_t canTx_scale)
 {
     CAN_TxHeaderTypeDef TxData_type = {0};
-    uint32_t Txmail_id = 0;        //接收当前数据帧在哪个邮箱编号
+    uint32_t Txmail_id = 0;        //接收当前数据帧在哪个邮箱编号       //可以打断点来看
 
     // 1. 安全检查：参数合法性与发送邮箱判空
     if (hcan == NULL || canTx_scale > 8 || HAL_CAN_GetTxMailboxesFreeLevel(hcan) == 0)
@@ -203,12 +240,14 @@ bool Can_buff_push(CAN_HandleTypeDef *hcan, uint32_t fifo_num,Can_buff_t * obj)
                 obj->C_buff[obj->head_t].Data[i]=RxData[i];
                 can_rx[i]=RxData[i];
             }
-            obj->head_t=(obj->head_t+1)%buff_scale;
+                        obj->head_t=(obj->head_t+1)%buff_scale;
             return true;
         }
     }
     return false;
 }
+
+
 
 
 

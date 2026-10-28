@@ -22,6 +22,7 @@
 #include "can.h"
 #include "dma.h"
 #include "fatfs.h"
+#include "i2c.h"
 #include "sdio.h"
 #include "spi.h"
 #include "tim.h"
@@ -32,7 +33,9 @@
 /* USER CODE BEGIN Includes */
 #include "app_display.h"
 #include "ecode.h"
+#include "node_param.h"
 #include <stdint.h>
+#include <stdio.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -105,8 +108,8 @@ int main(void)
   MX_SDIO_SD_Init();
   MX_FATFS_Init();
   MX_TIM6_Init();
+  MX_I2C2_Init();
   /* USER CODE BEGIN 2 */
-
 
 
   /* USER CODE END 2 */
@@ -197,12 +200,12 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
   {
     HAL_IncTick();
   }
-    if (htim->Instance == TIM6) {
-       extern ecode_dev ecode_one;  
-    ecode_getstate(&ecode_one);
-  }
   /* USER CODE BEGIN Callback 1 */
 
+  if (htim->Instance == TIM6) {
+    extern ecode_dev ecode_one;  
+    ecode_getstate(&ecode_one);
+  }
   /* USER CODE END Callback 1 */
 }
 

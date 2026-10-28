@@ -21,7 +21,7 @@
 
 #include "key.h"
 #include "delay.h"
-
+#include "node_param.h"
 
 SemaphoreHandle_t uart_mux=NULL;    //建立句柄变量
 void uartmux_init()
@@ -98,17 +98,17 @@ void ecode_trigger(ecode_dev * dev,ecode_state event)
     switch (event) 
     {
         case cw:     //顺时针
-  //       HAL_GPIO_TogglePin(GPIOE, GPIO_PIN_10);
+         HAL_GPIO_TogglePin(GPIOE, GPIO_PIN_12);
             xQueueSendFromISR(Ec11_QueueHandle , &event, &TaskWoken);
         break;
 
         case ccw:     //逆时针
-//         HAL_GPIO_TogglePin(GPIOE, GPIO_PIN_12);
+         HAL_GPIO_TogglePin(GPIOE, GPIO_PIN_12);
             xQueueSendFromISR(Ec11_QueueHandle , &event, &TaskWoken);
         break;
 
         case long_press:     //长按
-            HAL_GPIO_TogglePin(GPIOE, GPIO_PIN_10);
+            HAL_GPIO_TogglePin(GPIOE, GPIO_PIN_12);
             xQueueSendFromISR(Ec11_QueueHandle , &event, &TaskWoken);
         break;
 
@@ -117,10 +117,16 @@ void ecode_trigger(ecode_dev * dev,ecode_state event)
             xQueueSendFromISR(Ec11_QueueHandle , &event, &TaskWoken);
         break;
         case double_click:     //双击 
-            HAL_GPIO_TogglePin(GPIOE, GPIO_PIN_8);
+            HAL_GPIO_TogglePin(GPIOE, GPIO_PIN_12);
             xQueueSendFromISR(Ec11_QueueHandle , &event, &TaskWoken);
         break;
     }
+    if(event == cw || event == ccw || event == long_press || event == single_click || event == double_click)
+    {
+        extern osThreadId_t Process_TaskHandle;
+        xTaskNotifyFromISR(Process_TaskHandle, ec11_event_notify, eSetBits, &TaskWoken);
+    }
+
     portYIELD_FROM_ISR(TaskWoken);
 }
 
@@ -192,6 +198,11 @@ void frtos_app_init()
 
     //初始化ds1302
     Ds1302_init(&ds1302_one,GPIOA,GPIO_PIN_4,GPIOA,GPIO_PIN_5,GPIOA,GPIO_PIN_6);
+
+    //初始化eeprom - 存储参数等
+    param_init(&g_param);
+
+
 
 }
 

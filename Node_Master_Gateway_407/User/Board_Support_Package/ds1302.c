@@ -125,14 +125,14 @@ void Ds1302_init(ds1302_t * dev,GPIO_TypeDef * clk_port,uint16_t clk_pin,GPIO_Ty
 
     uint8_t sec_ch = Ds1302_Read_Data(dev, addr_sec);  //读取秒数寄存器 [注意这里用来判断最高位 所以不转为十进制]
     if(sec_ch & 0x80)  //位7为1 说明时钟第一次上电
-    {               
+    {           
                    //年 月 日 时 分 秒 星期
-        date_t time={26,10,10,21,01,30,6};  //写入默认时间
+        date_t time={26,10,26,20,19,20,1};  //写入默认时间
         Ds1302_Set_Time(dev,&time);
     }
 
-    Ds1302_Write_Data(dev, addr_control, write_on); // 关闭写保护
-    Ds1302_Write_Data(dev,addr_charge,charge_off);
+    Ds1302_Write_Data(dev, addr_control, write_on); // 开启写保护
+    Ds1302_Write_Data(dev,addr_charge,charge_on);   //开启充电
     Ds1302_Write_Data(dev, addr_control, write_off); // 关闭写保护
 
 }

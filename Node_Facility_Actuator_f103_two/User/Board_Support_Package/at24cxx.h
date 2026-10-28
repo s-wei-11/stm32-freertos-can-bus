@@ -18,7 +18,7 @@ typedef struct{
 } eeprom_t;
 
 
-
+void I2C2_Hardware_Recovery(void);  //硬件卡死重新复位-重试
 
 bool eeprom_init(eeprom_t * dev, I2C_HandleTypeDef * iic_obj,uint8_t addr_dev,uint16_t page_size,uint16_t total_size);
 bool eeprom_read(eeprom_t *dev,uint16_t read_position,uint8_t *p_buf,uint16_t len);
