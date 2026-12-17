@@ -1,6 +1,6 @@
 /**
  * @file menu_core.c
- * @brief 160x128 菜单界面：菜单数据表 + 页面导航 + 三区渲染 + 下发门禁
+ * @brief 160x128 菜单界面：页面导航 + 三区渲染 + 下发门禁（菜单表在 menu_table.c）
  *
  * =============================================================================
  * 这个文件在做什么？
@@ -11,7 +11,7 @@
  *     中部   ：看板页显示 5 行监控数据；列表页显示可滚动的菜单
  *     底栏   ：看板页显示横向 Tab；调参时显示编辑器；列表页显示页码
  *
- * 整棵菜单是一张"只读表"（本文件第 5 节），运行时导航只靠 UI_Content
+ * 整棵菜单是一张"只读表"（在 menu_table.c），运行时导航只靠 UI_Content
  * 这一份状态（第 6 节）。按键事件进来后，先改 UI_Content，再只重画
  * 受影响的那一块，避免整屏闪烁。
  *
@@ -19,13 +19,13 @@
  * 建议的阅读顺序
  * -----------------------------------------------------------------------------
  *   1. menu.h            数据结构：menu_item_t / UI_Manage_t
- *   2. 本文件第 5 节      菜单表：先看 sys_main，再顺着 children 往下看
- *   3. 本文件第 7 节      middle_update / bottom_update：屏幕是怎么画出来的
- *   4. 本文件第 8 节      EC11_On_*：按键是怎么改变状态的
+ *   2. menu_table.c       菜单表：先看 sys_main，再顺着 children 往下看
+ *   3. 本文件第 8 节      Middle_Update / Bottom_Update：屏幕是怎么画出来的
+ *   4. 本文件第 10 节     EC11_On_*：按键是怎么改变状态的
  *   5. 本文件第 4 节      下发/门禁：参数什么时候能改、什么时候不能改
  *
  * =============================================================================
- * 三个"状态"要分清（初学时最容易混）
+ * 三个"状态"要分清（最容易混）
  * -----------------------------------------------------------------------------
  *   A. 导航状态：cur_menu / cursor / win_top / is_editing / 返回栈
  *   B. 下发状态：IDLE -> SENDING -> OK / FAIL，带 5 秒超时
@@ -77,9 +77,6 @@ extern ds1302_t ds1302_one;
 #define UI_TAB_X0               (6U)
 #define UI_TAB_X1               (78U)
 #define UI_TAB_X2               (124U)
-
-/* 菜单表长度断言用的小工具 */
-#define MENU_ARRAY_SIZE(a)      (sizeof(a) / sizeof((a)[0]))
 
 /* =============================================================================
  * 2. 内部状态
@@ -151,10 +148,7 @@ static void     Apply_Send_Result(uint8_t state);
 static uint8_t  Send_Is_Busy(void);
 static void     Send_Begin(void);
 
-static void     Action_Send_Node1_Params(void);
-static void     Action_Send_Node1_Control(void);
-static void     Action_Send_Node2_Params(void);
-static void     Action_Send_Node2_Control(void);
+/* Action_Send_NodeXxx 的声明在 menu.h（menu_table.c 需要拿函数地址） */
 
 static const char *Get_Current_Page_Title(const menu_item_t *menu);
 static uint8_t  Is_Dashboard_Page(const menu_item_t *menu);
@@ -379,7 +373,7 @@ void UI_Commit_Send_State(uint8_t state)
  * 顺序不能反：如果只在"发送成功"分支里登记，那么邮箱满直接判失败时，
  * s_pending_cmd 还是上一条的旧值，会把别的节点误解锁。
  */
-static void Action_Send_Node1_Params(void)
+void Action_Send_Node1_Params(void)
 {
     if (Send_Is_Busy()) {
         return;                     /* 已有指令在途：忽略重复点击 */
@@ -395,7 +389,7 @@ static void Action_Send_Node1_Params(void)
     }
 }
 
-static void Action_Send_Node1_Control(void)
+void Action_Send_Node1_Control(void)
 {
     if (Send_Is_Busy()) {
         return;
@@ -409,7 +403,7 @@ static void Action_Send_Node1_Control(void)
     }
 }
 
-static void Action_Send_Node2_Params(void)
+void Action_Send_Node2_Params(void)
 {
     if (Send_Is_Busy()) {
         return;
@@ -423,7 +417,7 @@ static void Action_Send_Node2_Params(void)
     }
 }
 
-static void Action_Send_Node2_Control(void)
+void Action_Send_Node2_Control(void)
 {
     if (Send_Is_Busy()) {
         return;
@@ -439,7 +433,8 @@ static void Action_Send_Node2_Control(void)
 
 /**
  * @brief 通知 CAN 故障，顶部显示横幅
- * @param level 0=清除，1=异常，2=紧急
+ * @param level 0=无故障（不显示）；>=3 显示横幅：3=异常(橙)，4=紧急(红)
+ *              节点1 的 1/2 级、节点2 的 1/2 级都不调用，避免把倒计时一直重置
  *
  * 可能在中断里调用，所以只记录状态，绘制交给 Top_Update。
  */
@@ -456,449 +451,7 @@ void UI_Notify_CAN_Fault(uint8_t level)
 }
 
 /* =============================================================================
- * 5. 菜单数据表
- * -----------------------------------------------------------------------------
- * 每一层是一个 const 数组，父项用 children 指向子数组。
- * 全部放在 Flash，不占 RAM；运行时只改光标和窗口，不改表。
- *
- * child_count 不要手写魔法数字：先用 MENU_COUNT_xxx 宏定义数量，
- * 文件末尾用 _Static_assert 检查数组长度，这样"加了菜单项忘记改数量"
- * 会在编译期报错，而不是运行到一半越界。
- * ========================================================================== */
-
-#define MENU_COUNT_SYS_MAIN         (3U)
-#define MENU_COUNT_LOG_SUB          (1U)
-#define MENU_COUNT_NODE_SUB         (4U)
-#define MENU_COUNT_NODE_DETAIL      (1U)
-#define MENU_COUNT_NODE1_PARAM      (8U)
-/* ★ 修改 2026-10：6 → 7。
- *   原因：node2_param[] 新增了"温度滞回阈值"一项（见文件下方同名数组），
- *   项数宏必须跟着改，否则下面那条 _Static_assert 会拦住编译。
- *   注意：这个宏同时被 node_sub[] 里"节点2参数"那一项的 child_count 引用，
- *   所以改一处，二级菜单的下钻就是对的，不用再改别的地方。 */
-#define MENU_COUNT_NODE2_PARAM      (7U)
-#define MENU_COUNT_NODE1_CONTROL    (3U)
-#define MENU_COUNT_NODE2_CONTROL    (4U)
-
-/* ---- 一级菜单：上电后看到的第一屏 ----
- * 三个 Tab：系统状态（停留在看板）/ 节点（展开）/ 日志（展开）
- */
-const menu_item_t sys_main[] = {
-    {
-        .title       = "系统状态",
-        .type        = Item_Action,     /* 单击不展开，停留在主看板 */
-        .children    = NULL,
-        .child_count = 0,
-        .action      = NULL,
-    },
-    {
-        .title       = "节点",
-        .type        = Item_SubMenu,
-        .children    = node_sub,
-        .child_count = MENU_COUNT_NODE_SUB,
-        .action      = NULL,
-    },
-    {
-        .title       = "日志",
-        .type        = Item_SubMenu,
-        .children    = log_sub,
-        .child_count = MENU_COUNT_LOG_SUB,
-        .action      = NULL,
-    },
-};
-
-/* ---- 日志二级菜单 ---- */
-const menu_item_t log_sub[] = {
-    {
-        .title       = "异常日志记录",
-        .type        = Item_Action,     /* TODO: 以后接日志页面 */
-        .action      = NULL,
-        .icon        = ICON_WARNING,
-        .children    = NULL,
-        .child_count = 0,
-    },
-};
-
-/* ---- 节点二级菜单：两个详情页 + 两个参数页 ---- */
-const menu_item_t node_sub[] = {
-    {
-        .title       = "节点1详情",
-        .type        = Item_SubMenu,
-        .children    = node1_detail,
-        .child_count = MENU_COUNT_NODE_DETAIL,
-        .action      = NULL,
-    },
-    {
-        .title       = "节点2详情",
-        .type        = Item_SubMenu,
-        .children    = node2_detail,
-        .child_count = MENU_COUNT_NODE_DETAIL,
-        .action      = NULL,
-    },
-    {
-        .title       = "节点1参数",
-        .type        = Item_SubMenu,
-        .children    = node1_param,
-        .child_count = MENU_COUNT_NODE1_PARAM,
-        .action      = NULL,
-    },
-    {
-        .title       = "节点2参数",
-        .type        = Item_SubMenu,
-        .children    = node2_param,
-        .child_count = MENU_COUNT_NODE2_PARAM,
-        .action      = NULL,
-    },
-};
-
-/* ---- 节点详情页（看板形态：中间显示监控数据，底部显示"人工控制"Tab） ---- */
-const menu_item_t node1_detail[] = {
-    {
-        .title       = "人工控制",
-        .type        = Item_SubMenu,
-        .children    = node1_control,
-        .child_count = MENU_COUNT_NODE1_CONTROL,
-        .action      = NULL,
-    },
-};
-
-const menu_item_t node2_detail[] = {
-    {
-        .title       = "人工控制",
-        .type        = Item_SubMenu,
-        .children    = node2_control,
-        .child_count = MENU_COUNT_NODE2_CONTROL,
-        .action      = NULL,
-    },
-};
-
-/* ---- 节点1参数（8 项：7 个参数 + 1 个"下发指令"） ----
- * param_ptr 全部指向 g_param（会掉电保存的那一份），不要再指向影子数组，
- * 否则会出现"界面改了参数，下发的还是 0"。
- */
-const menu_item_t node1_param[] = {
-    {
-        .title       = "温度上限",
-        .type        = Item_Param_int,
-        .children    = NULL,
-        .child_count = 0,
-        .action      = NULL,
-        .step        = 5,
-        .min_val     = 0,
-        .max_val     = 100,
-        .param_ptr   = &g_param.node1_param[0],
-        .icon        = ICON_THERMOMETER,
-        .unit        = "c",
-    },
-    {
-        .title       = "温度下限",
-        .type        = Item_Param_int,
-        .children    = NULL,
-        .child_count = 0,
-        .action      = NULL,
-        .step        = 5,
-        .min_val     = 0,
-        .max_val     = 100,
-        .param_ptr   = &g_param.node1_param[1],
-        .icon        = ICON_THERMOMETER,
-        .unit        = "c",
-    },
-    {
-        .title       = "湿度上限",
-        .type        = Item_Param_int,
-        .children    = NULL,
-        .child_count = 0,
-        .action      = NULL,
-        .step        = 5,
-        .min_val     = 0,
-        .max_val     = 100,
-        .param_ptr   = &g_param.node1_param[2],
-        .icon        = ICON_WATER_DROP,
-        .unit        = "%",
-    },
-    {
-        .title       = "湿度下限",
-        .type        = Item_Param_int,
-        .children    = NULL,
-        .child_count = 0,
-        .action      = NULL,
-        .step        = 5,
-        .min_val     = 0,
-        .max_val     = 100,
-        .param_ptr   = &g_param.node1_param[3],
-        .icon        = ICON_WATER_DROP,
-        .unit        = "%",
-    },
-    {
-        .title       = "光照目标值",
-        .type        = Item_Param_int,
-        .children    = NULL,
-        .child_count = 0,
-        .action      = NULL,
-        .step        = 5,
-        .min_val     = 0,
-        .max_val     = 100,
-        .param_ptr   = &g_param.node1_param[4],
-        .icon        = ICON_SUN,
-        .unit        = "%",
-    },
-    {
-        .title       = "无人超时-时间",
-        .type        = Item_Param_int,
-        .children    = NULL,
-        .child_count = 0,
-        .action      = NULL,
-        .step        = 2,               /* 单位：min */
-        .min_val     = 0,
-        .max_val     = 100,
-        .param_ptr   = &g_param.node1_param[5],
-        .icon        = ICON_HOURGLASS,
-        .unit        = "min",
-    },
-    {
-        .title       = "自动关灯延时",
-        .type        = Item_Param_int,
-        .children    = NULL,
-        .child_count = 0,
-        .action      = NULL,
-        .step        = 2,
-        .min_val     = 0,
-        .max_val     = 100,
-        .param_ptr   = &g_param.node1_param[6],
-        .icon        = ICON_CLOCK,
-        .unit        = "min",
-    },
-    {
-        .title       = "下发指令",
-        .type        = Item_Action,
-        .action      = Action_Send_Node1_Params,
-        .icon        = ICON_CHECK,
-        .children    = NULL,
-        .child_count = 0,
-    },
-};
-
-/* ---- 节点2参数（7 项：6 个阈值 + 1 个"下发指令"） ----
- * ★ 修改 2026-10：原为 6 项（5 阈值 + 下发），新增第 6 个阈值"温度滞回阈值"，
- *   位置放在"下发指令"之前 —— 用户一定是先把阈值调完，再按最后一项下发，
- *   新增项如果放在下发之后，操作动线会别扭。
- */
-const menu_item_t node2_param[] = {
-    {
-        .title       = "温度一级阈值",
-        .type        = Item_Param_int,
-        .children    = NULL,
-        .child_count = 0,
-        .action      = NULL,
-        .icon        = ICON_THERMOMETER,
-        .param_ptr   = &g_param.node2_param[0],
-        .min_val     = 0,
-        .max_val     = 100,
-        .step        = 1,
-        .unit        = "c",
-        .style       = PARAM_STYLE_BAR,
-    },
-    {
-        .title       = "温度二级阈值",
-        .type        = Item_Param_int,
-        .children    = NULL,
-        .child_count = 0,
-        .action      = NULL,
-        .icon        = ICON_THERMOMETER,
-        .param_ptr   = &g_param.node2_param[1],
-        .min_val     = 0,
-        .max_val     = 100,
-        .step        = 1,
-        .unit        = "c",
-        .style       = PARAM_STYLE_BAR,
-    },
-    {
-        .title       = "温度三级阈值",
-        .type        = Item_Param_int,
-        .children    = NULL,
-        .child_count = 0,
-        .action      = NULL,
-        .icon        = ICON_THERMOMETER,
-        .param_ptr   = &g_param.node2_param[2],
-        .min_val     = 0,
-        .max_val     = 100,
-        .step        = 1,
-        .unit        = "c",
-        .style       = PARAM_STYLE_BAR,
-    },
-    {
-        .title       = "二级超时-时间",
-        .type        = Item_Param_int,
-        .children    = NULL,
-        .child_count = 0,
-        .action      = NULL,
-        .icon        = ICON_HOURGLASS,
-        .param_ptr   = &g_param.node2_param[3],
-        .min_val     = 0,
-        .max_val     = 100,
-        .step        = 1,
-        .unit        = "min",
-        .style       = PARAM_STYLE_BAR,
-    },
-    {
-        .title       = "三级超时-时间",
-        .type        = Item_Param_int,
-        .children    = NULL,
-        .child_count = 0,
-        .action      = NULL,
-        .icon        = ICON_HOURGLASS,
-        .param_ptr   = &g_param.node2_param[4],
-        .min_val     = 0,
-        .max_val     = 100,
-        .step        = 1,
-        .unit        = "min",
-        .style       = PARAM_STYLE_BAR,
-    },
-    {
-        /* ★ 新增 2026-10：温度滞回阈值
-         * 干什么：触发点不变，只把"解除点"往下拉一段，防止温度在阈值附近
-         *         来回抖动时设备反复启停。
-         *   例：二级阈值 = 60℃，滞回 = 2℃
-         *       → 升到 60℃ 进二级，要降到 58℃ 才退出二级。
-         * 为什么是 [5]：g_param.node2_param[] 从 5 位扩到 6 位，新值追加在末尾，
-         *         前面 0~4 的下标一个都没动 —— 这样其它已经写好下标的代码不受影响。
-         * 为什么是 int16_t 存：菜单的 param_ptr 统一是 int16_t*，编辑器按半字读写；
-         *         语义上它是 uint8_t（0~255，单位 ℃），打包成 0x121 帧时只占 1 个字节，
-         *         对应从节点 node2_threshold.hys_val，两边字节一一对应。
-         * 为什么 max=20：滞回值再大就没有物理意义了（也从侧面保证永远落在 1 字节内）。
-         * 标题 6 个汉字会超过"图标 + 标题"的宽度预算，Draw_List_Param_Row 里的
-         * 宽度判断会自动不画图标，标题仍然完整显示，属预期行为。 */
-        .title       = "温度滞回阈值",
-        .type        = Item_Param_int,
-        .children    = NULL,
-        .child_count = 0,
-        .action      = NULL,
-        .icon        = ICON_THERMOMETER,
-        .param_ptr   = &g_param.node2_param[5],
-        .min_val     = 0,
-        .max_val     = 20,
-        .step        = 1,
-        .unit        = "c",
-        .style       = PARAM_STYLE_BAR,
-    },
-    {
-        .title       = "下发指令",
-        .type        = Item_Action,
-        .action      = Action_Send_Node2_Params,
-        .icon        = ICON_CHECK,
-        .children    = NULL,
-        .child_count = 0,
-    },
-    
-};
-
-/* ---- 节点1人工控制（四级） ----
- * 进入后默认是自动模式，除"模式"外都锁；切手动 + 下发 + ACK 后才解锁。
- */
-const menu_item_t node1_control[] = {
-    {
-        .title          = "模式",
-        .type           = Item_Param_int,
-        .action         = NULL,
-        .children       = NULL,
-        .child_count    = 0,
-        .param_ptr      = &g_param.node1_cont_p[0],
-        .min_val        = 0,            /* 自动 */
-        .max_val        = 1,            /* 手动 */
-        .step           = 1,
-        .style          = PARAM_STYLE_TOGGLE,
-        .is_mode_switch = 1,            /* 门禁永远放行它，否则没法切手动 */
-    },
-    {
-        .title       = "灯光",
-        .type        = Item_Param_int,
-        .action      = NULL,
-        .children    = NULL,
-        .child_count = 0,
-        .param_ptr   = &g_param.node1_cont_p[1],
-        .min_val     = 0,
-        .max_val     = 100,
-        .step        = 10,
-        .icon        = ICON_BULB,
-        .unit        = "%",
-    },
-    {
-        .title       = "下发指令",
-        .type        = Item_Action,
-        .action      = Action_Send_Node1_Control,
-        .icon        = ICON_CHECK,
-        .children    = NULL,
-        .child_count = 0,
-    },
-};
-
-/* ---- 节点2人工控制（四级） ----
- * 百叶窗要显式指定 PARAM_STYLE_BLINDS（默认是 BAR）。
- */
-const menu_item_t node2_control[] = {
-    {
-        .title          = "模式",
-        .type           = Item_Param_int,
-        .action         = NULL,
-        .children       = NULL,
-        .child_count    = 0,
-        .param_ptr      = &g_param.node2_cont_p[0],
-        .min_val        = 0,
-        .max_val        = 1,
-        .step           = 1,
-        .style          = PARAM_STYLE_TOGGLE,
-        .is_mode_switch = 1,
-    },
-    {
-        .title       = "风扇",
-        .type        = Item_Param_int,
-        .action      = NULL,
-        .children    = NULL,
-        .child_count = 0,
-        .param_ptr   = &g_param.node2_cont_p[1],
-        .min_val     = 0,
-        .max_val     = 100,
-        .step        = 10,
-        .icon        = ICON_FAN,
-        .unit        = "%",
-    },
-    {
-        .title       = "百页窗",
-        .type        = Item_Param_int,
-        .action      = NULL,
-        .children    = NULL,
-        .child_count = 0,
-        .param_ptr   = &g_param.node2_cont_p[2],
-        .min_val     = 0,
-        .max_val     = 100,
-        .step        = 20,
-        .icon        = ICON_BLINDS,
-        .style       = PARAM_STYLE_BLINDS,  /* 按开度画叶片，而不是百分比进度条 */
-    },
-    {
-        .title       = "下发指令",
-        .type        = Item_Action,
-        .action      = Action_Send_Node2_Control,
-        .icon        = ICON_CHECK,
-        .children    = NULL,
-        .child_count = 0,
-    },
-};
-
-/* 编译期检查：数组长度必须和宏一致。
- * 如果你加了一项却忘了改 MENU_COUNT_xxx，这里会直接编译失败。 */
-_Static_assert(MENU_ARRAY_SIZE(sys_main)           == MENU_COUNT_SYS_MAIN,        "sys_main 项数变了");
-_Static_assert(MENU_ARRAY_SIZE(log_sub)            == MENU_COUNT_LOG_SUB,         "log_sub 项数变了");
-_Static_assert(MENU_ARRAY_SIZE(node_sub)           == MENU_COUNT_NODE_SUB,        "node_sub 项数变了");
-_Static_assert(MENU_ARRAY_SIZE(node1_detail)       == MENU_COUNT_NODE_DETAIL,     "node1_detail 项数变了");
-_Static_assert(MENU_ARRAY_SIZE(node2_detail)       == MENU_COUNT_NODE_DETAIL,     "node2_detail 项数变了");
-_Static_assert(MENU_ARRAY_SIZE(node1_param)        == MENU_COUNT_NODE1_PARAM,     "node1_param 项数变了");
-_Static_assert(MENU_ARRAY_SIZE(node2_param)        == MENU_COUNT_NODE2_PARAM,     "node2_param 项数变了");
-_Static_assert(MENU_ARRAY_SIZE(node1_control)      == MENU_COUNT_NODE1_CONTROL,   "node1_control 项数变了");
-_Static_assert(MENU_ARRAY_SIZE(node2_control)      == MENU_COUNT_NODE2_CONTROL,   "node2_control 项数变了");
-
-/* =============================================================================
- * 6. 全局 UI 状态
+ * 5. 全局 UI 状态
  * -----------------------------------------------------------------------------
  * 整个菜单只有这一份可变状态。把它想成"播放器的当前进度"：
  * 菜单表是碟片（只读），UI_Content 是播放头（可动）。
@@ -913,7 +466,7 @@ UI_Manage_t UI_Content = {
 };
 
 /* =============================================================================
- * 7. 绘制：基础工具
+ * 6. 绘制：基础工具
  * ========================================================================== */
 
 /* 顶栏清屏。会同时让"标题缓存"和"故障横幅缓存"失效，
@@ -988,14 +541,15 @@ char node2_weather_two[2][8]={"晴","雨"};
 char node_mode[2][8]={"Auto","Manual"}; //此参数node1 - node2都有 [自动为0 - 手动为1]
 char node2_temp_level[5][10]={"Normal","High_lev1","High_lev2","High_lev3","Abnormal"};
 
+char node1_classroom[2][9]={"nobody","somebody"};
 static void Format_Dashboard_Data(void)
 {
     if (UI_Content.cur_menu == node1_detail) {
         snprintf(lcd_label[1], sizeof(lcd_label[1]), "Node1:正常");
-        snprintf(lcd_label[2], sizeof(lcd_label[2]), "tem:%3dc hem:%3d%%", 27, 61);
-        snprintf(lcd_label[3], sizeof(lcd_label[3]), "LUX: 150 lx");
-        snprintf(lcd_label[4], sizeof(lcd_label[4]), "状态: nobody");
-        snprintf(lcd_label[5], sizeof(lcd_label[5]), "CAN:正常");
+        snprintf(lcd_label[2], sizeof(lcd_label[2]), "tem:%3dc hem:%3d%%",node1_state.current_tem,node1_state.current_hem);
+        snprintf(lcd_label[3], sizeof(lcd_label[3]), "LUX: %-4dLux",node1_state.current_lux);
+        snprintf(lcd_label[4], sizeof(lcd_label[4]), "状态:%s",node1_classroom[node1_state.active_check]);
+        snprintf(lcd_label[5], sizeof(lcd_label[5]), "PWM:%-4d",node1_state.led_pwm);
     } else if (UI_Content.cur_menu == node2_detail) {
         snprintf(lcd_label[1], sizeof(lcd_label[1]), "Temp_Lev:%-9s",node2_temp_level[node2_state.temp_level]);
         snprintf(lcd_label[2], sizeof(lcd_label[2]), "温度:%2d.%1dc ",node2_state.current_temp/10,node2_state.current_temp%10);
@@ -1006,8 +560,8 @@ static void Format_Dashboard_Data(void)
     else 
     {
         /* sys_main（以及以后可能新增的看板页） */
-        snprintf(lcd_label[1], sizeof(lcd_label[1]), "Node1_Mode:Auto");
-        snprintf(lcd_label[2], sizeof(lcd_label[2]), "Tem:%3dc Hem:%3d%%", 27, 61);
+        snprintf(lcd_label[1], sizeof(lcd_label[1]), "Node1_Mode:%s",node_mode[node1_state.mode]);
+        snprintf(lcd_label[2], sizeof(lcd_label[2]), "tem:%3dc hem:%3d%%",node1_state.current_tem,node1_state.current_hem);
         snprintf(lcd_label[3], sizeof(lcd_label[3]), "Node2_Mode:%s",node_mode[node2_state.work_mode]);
         snprintf(lcd_label[4], sizeof(lcd_label[4]), "Tem:%2d.%1dc ",node2_state.current_temp/10,node2_state.current_temp%10);
         snprintf(lcd_label[5], sizeof(lcd_label[5]), "Weather:%-4s",node2_weather[node2_state.rain_state]);   //原本为CAN正常
@@ -1044,7 +598,7 @@ static void Update_Window_Offset(void)
 }
 
 /* =============================================================================
- * 8. 绘制：顶栏
+ * 7. 绘制：顶栏
  * ========================================================================== */
 
 /* 标题：只有标题变了才重画（每 500ms 都重画会闪）。
@@ -1086,7 +640,7 @@ static void Top_Draw_Fault(lcdxx_dev *dev)
     s_fault_drawn = s_fault_level;  //避免下次重复绘画
 
     icon    = (s_fault_level >= temp_abnormal) ? ICON_BOLT : ICON_BELL;
-    message = (s_fault_level >= temp_abnormal) ? "CAN紧急!" : "CAN异常!";
+    message = (s_fault_level >= temp_abnormal) ? " 节点紧急!" : " 节点异常!";
     color   = (s_fault_level >= temp_abnormal) ? RED : ORANGE;
 
     lcdxx_dma_sync_area_fill(dev, UI_AREA_X0, UI_TOP_Y0, UI_AREA_X1, UI_TOP_Y1, WHITE);
@@ -1104,9 +658,12 @@ static void Top_Update(lcdxx_dev *dev)
     }
 
     /* 如果上一帧画的是故障横幅（收到"清除"通知，但倒计时还没走完），
-     * 先把顶栏清一次，否则残留的铃铛/文字不会被标题盖住。 */
+     * 先把顶栏清一次，否则残留的铃铛/文字不会被标题盖住。
+     * ★ 只清这一次：清完把标记归零，后面照常走下面的标题 + 时钟；
+     *   时钟是每个心跳都重画的（Top_Draw_Clock），刷新不受影响。 */
     if (s_fault_drawn != 0U) {
         Clear_top(dev, WHITE);
+        s_fault_drawn = 0U;
     }
 
     Top_Draw_Title(dev, Get_Current_Page_Title(UI_Content.cur_menu));
@@ -1114,7 +671,7 @@ static void Top_Update(lcdxx_dev *dev)
 }
 
 /* =============================================================================
- * 9. 绘制：中部
+ * 8. 绘制：中部
  * ========================================================================== */
 
 /* 画一行"参数项"：左边标题（可带图标），右边数值/状态。
@@ -1255,7 +812,7 @@ static void Middle_Update(lcdxx_dev *dev)
 }
 
 /* =============================================================================
- * 10. 绘制：底栏
+ * 9. 绘制：底栏
  * ========================================================================== */
 
 /* 下发结果的横幅：下发中 / 成功 / 失败，优先级最高，会盖住底栏其它内容 */
@@ -1551,7 +1108,7 @@ static void Redraw_Page(lcdxx_dev *dev)
 }
 
 /* =============================================================================
- * 11. 事件处理
+ * 10. 事件处理
  * ========================================================================== */
 
 /* 旋转：
@@ -1779,7 +1336,7 @@ void UI_HandleEc11Event(lcdxx_dev *dev, uint8_t event)
 }
 
 /* =============================================================================
- * 12. 初始化与周期刷新
+ * 11. 初始化与周期刷新
  * ========================================================================== */
 
 /**
@@ -1902,7 +1459,7 @@ void UI_Periodic_Update(lcdxx_dev *dev)
 }
 
 /* =============================================================================
- * 13. 边框
+ * 12. 边框
  * ========================================================================== */
 
 /**

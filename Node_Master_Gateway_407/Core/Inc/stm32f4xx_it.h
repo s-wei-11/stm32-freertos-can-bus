@@ -56,6 +56,7 @@ void DMA1_Stream4_IRQHandler(void);
 void CAN1_RX0_IRQHandler(void);
 void CAN1_RX1_IRQHandler(void);
 void SPI2_IRQHandler(void);
+void TIM8_TRG_COM_TIM14_IRQHandler(void);
 void SDIO_IRQHandler(void);
 void TIM6_DAC_IRQHandler(void);
 void TIM7_IRQHandler(void);

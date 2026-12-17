@@ -25,7 +25,10 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include <stdint.h>
+#include "function.h"
+#include "stdio.h"
+#include "can_app.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -47,38 +50,38 @@
 /* USER CODE BEGIN Variables */
 
 /* USER CODE END Variables */
-/* Definitions for APP_TASK */
-osThreadId_t APP_TASKHandle;
-const osThreadAttr_t APP_TASK_attributes = {
-  .name = "APP_TASK",
+/* Definitions for Key_Task */
+osThreadId_t Key_TaskHandle;
+const osThreadAttr_t Key_Task_attributes = {
+  .name = "Key_Task",
   .stack_size = 256 * 4,
   .priority = (osPriority_t) osPriorityHigh,
 };
-/* Definitions for Acquire_Task */
-osThreadId_t Acquire_TaskHandle;
-const osThreadAttr_t Acquire_Task_attributes = {
-  .name = "Acquire_Task",
+/* Definitions for Light_Task */
+osThreadId_t Light_TaskHandle;
+const osThreadAttr_t Light_Task_attributes = {
+  .name = "Light_Task",
   .stack_size = 256 * 4,
   .priority = (osPriority_t) osPriorityLow,
 };
-/* Definitions for Data_handle */
-osThreadId_t Data_handleHandle;
-const osThreadAttr_t Data_handle_attributes = {
-  .name = "Data_handle",
+/* Definitions for Sensor_Task */
+osThreadId_t Sensor_TaskHandle;
+const osThreadAttr_t Sensor_Task_attributes = {
+  .name = "Sensor_Task",
   .stack_size = 256 * 4,
   .priority = (osPriority_t) osPriorityLow,
 };
-/* Definitions for Device */
-osThreadId_t DeviceHandle;
-const osThreadAttr_t Device_attributes = {
-  .name = "Device",
-  .stack_size = 256 * 4,
+/* Definitions for Can_Task */
+osThreadId_t Can_TaskHandle;
+const osThreadAttr_t Can_Task_attributes = {
+  .name = "Can_Task",
+  .stack_size = 128 * 4,
   .priority = (osPriority_t) osPriorityLow,
 };
-/* Definitions for Button_Queue */
-osMessageQueueId_t Button_QueueHandle;
-const osMessageQueueAttr_t Button_Queue_attributes = {
-  .name = "Button_Queue"
+/* Definitions for Can_queue */
+osMessageQueueId_t Can_queueHandle;
+const osMessageQueueAttr_t Can_queue_attributes = {
+  .name = "Can_queue"
 };
 
 /* Private function prototypes -----------------------------------------------*/
@@ -86,12 +89,36 @@ const osMessageQueueAttr_t Button_Queue_attributes = {
 
 /* USER CODE END FunctionPrototypes */
 
-void App_Show_Task(void *argument);
-void Data_Acquire_Task(void *argument);
-void Deal_data(void *argument);
-void device_control(void *argument);
+void vKey_Task(void *argument);
+void vLight_Task(void *argument);
+void vSensor_Task(void *argument);
+void vCan_Task(void *argument);
 
 void MX_FREERTOS_Init(void); /* (MISRA C 2004 rule 8.1) */
+
+/* Hook prototypes */
+void vApplicationStackOverflowHook(xTaskHandle xTask, signed char *pcTaskName);
+
+/* USER CODE BEGIN 4 */
+void vApplicationStackOverflowHook(xTaskHandle xTask, signed char *pcTaskName)
+{
+   /* Run time stack overflow checking is performed if
+   configCHECK_FOR_STACK_OVERFLOW is defined to 1 or 2. This hook function is
+   called if a stack overflow is detected. */
+   volatile signed  char * task_name = pcTaskName;
+   uint16_t i=0;
+   printf("栈溢出-Task:%s",task_name);
+  while(1)
+   {
+      if(i%50000==0)
+      {
+         HAL_GPIO_TogglePin(GPIOC, GPIO_PIN_15);    //提示
+      }
+      i++;
+   }
+
+}
+/* USER CODE END 4 */
 
 /**
   * @brief  FreeRTOS initialization
@@ -116,25 +143,25 @@ void MX_FREERTOS_Init(void) {
   /* USER CODE END RTOS_TIMERS */
 
   /* Create the queue(s) */
-  /* creation of Button_Queue */
-  Button_QueueHandle = osMessageQueueNew (8, sizeof(uint8_t), &Button_Queue_attributes);
+  /* creation of Can_queue */
+  Can_queueHandle = osMessageQueueNew (16, sizeof(Can_data_buff), &Can_queue_attributes);
 
   /* USER CODE BEGIN RTOS_QUEUES */
   /* add queues, ... */
   /* USER CODE END RTOS_QUEUES */
 
   /* Create the thread(s) */
-  /* creation of APP_TASK */
-  APP_TASKHandle = osThreadNew(App_Show_Task, NULL, &APP_TASK_attributes);
+  /* creation of Key_Task */
+  Key_TaskHandle = osThreadNew(vKey_Task, NULL, &Key_Task_attributes);
 
-  /* creation of Acquire_Task */
-  Acquire_TaskHandle = osThreadNew(Data_Acquire_Task, NULL, &Acquire_Task_attributes);
+  /* creation of Light_Task */
+  Light_TaskHandle = osThreadNew(vLight_Task, NULL, &Light_Task_attributes);
 
-  /* creation of Data_handle */
-  Data_handleHandle = osThreadNew(Deal_data, NULL, &Data_handle_attributes);
+  /* creation of Sensor_Task */
+  Sensor_TaskHandle = osThreadNew(vSensor_Task, NULL, &Sensor_Task_attributes);
 
-  /* creation of Device */
-  DeviceHandle = osThreadNew(device_control, NULL, &Device_attributes);
+  /* creation of Can_Task */
+  Can_TaskHandle = osThreadNew(vCan_Task, NULL, &Can_Task_attributes);
 
   /* USER CODE BEGIN RTOS_THREADS */
   /* add threads, ... */
@@ -146,76 +173,76 @@ void MX_FREERTOS_Init(void) {
 
 }
 
-/* USER CODE BEGIN Header_App_Show_Task */
+/* USER CODE BEGIN Header_vKey_Task */
 /**
-  * @brief  Function implementing the APP_TASK thread.
+  * @brief  Function implementing the Key_Task thread.
   * @param  argument: Not used
   * @retval None
   */
-/* USER CODE END Header_App_Show_Task */
-__weak void App_Show_Task(void *argument)
+/* USER CODE END Header_vKey_Task */
+__weak void vKey_Task(void *argument)
 {
-  /* USER CODE BEGIN App_Show_Task */
+  /* USER CODE BEGIN vKey_Task */
   /* Infinite loop */
   for(;;)
   {
     osDelay(1);
   }
-  /* USER CODE END App_Show_Task */
+  /* USER CODE END vKey_Task */
 }
 
-/* USER CODE BEGIN Header_Data_Acquire_Task */
+/* USER CODE BEGIN Header_vLight_Task */
 /**
-* @brief Function implementing the Acquire_Task thread.
+* @brief Function implementing the Light_Task thread.
 * @param argument: Not used
 * @retval None
 */
-/* USER CODE END Header_Data_Acquire_Task */
-__weak void Data_Acquire_Task(void *argument)
+/* USER CODE END Header_vLight_Task */
+__weak void vLight_Task(void *argument)
 {
-  /* USER CODE BEGIN Data_Acquire_Task */
+  /* USER CODE BEGIN vLight_Task */
   /* Infinite loop */
   for(;;)
   {
     osDelay(1);
   }
-  /* USER CODE END Data_Acquire_Task */
+  /* USER CODE END vLight_Task */
 }
 
-/* USER CODE BEGIN Header_Deal_data */
+/* USER CODE BEGIN Header_vSensor_Task */
 /**
-* @brief Function implementing the Data_handle thread.
+* @brief Function implementing the Sensor_Task thread.
 * @param argument: Not used
 * @retval None
 */
-/* USER CODE END Header_Deal_data */
-__weak void Deal_data(void *argument)
+/* USER CODE END Header_vSensor_Task */
+__weak void vSensor_Task(void *argument)
 {
-  /* USER CODE BEGIN Deal_data */
+  /* USER CODE BEGIN vSensor_Task */
   /* Infinite loop */
   for(;;)
   {
     osDelay(1);
   }
-  /* USER CODE END Deal_data */
+  /* USER CODE END vSensor_Task */
 }
 
-/* USER CODE BEGIN Header_device_control */
+/* USER CODE BEGIN Header_vCan_Task */
 /**
-* @brief Function implementing the Device thread.
+* @brief Function implementing the Can_Task thread.
 * @param argument: Not used
 * @retval None
 */
-/* USER CODE END Header_device_control */
-__weak void device_control(void *argument)
+/* USER CODE END Header_vCan_Task */
+__weak void vCan_Task(void *argument)
 {
-  /* USER CODE BEGIN device_control */
+  /* USER CODE BEGIN vCan_Task */
   /* Infinite loop */
   for(;;)
   {
     osDelay(1);
   }
-  /* USER CODE END device_control */
+  /* USER CODE END vCan_Task */
 }
 
 /* Private application code --------------------------------------------------*/

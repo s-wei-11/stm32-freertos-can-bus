@@ -28,7 +28,8 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include "app_display.h"
+#include "function.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -184,6 +185,31 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
   }
   /* USER CODE BEGIN Callback 1 */
 
+  static uint8_t pid_time_count=0;
+  static uint8_t key_time_count=0;    
+  if(htim->Instance == TIM3)        //1ms一次中断   arr=1000 psc=72
+  {
+        pid_time_count++;
+        key_time_count++;
+        if(pid_time_count>=10)
+        {
+            pid_time_count = 0;
+           /*  //计算pid
+            if(node1_state.mode == node1_auto)  //只有自动模式下才计算
+            {
+                PID_Calculate(&lux_ctrl,node1_state.target_lux,node1_state.current_lux);
+                node1_state.led_pwm = lux_ctrl.output;  //赋值
+                TIM3->CCR2=node1_state.led_pwm;
+            } */
+            
+        }
+        if(key_time_count>=15)
+        {
+            key_time_count=0;
+            //扫描按键
+            keyscan(key, 1);
+        }
+  }
   /* USER CODE END Callback 1 */
 }
 

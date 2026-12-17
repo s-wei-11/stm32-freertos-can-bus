@@ -2,8 +2,10 @@
 #include "FreeRTOS.h"
 #include "can.h"
 #include "can_middle.h"
+#include "log.h"
 #include "node_param.h"
 #include "queue.h"
+#include "timers.h"
 #include "cmsis_os2.h"
 #include "ff.h"
 #include "integer.h"
@@ -25,6 +27,9 @@
 #include "ds1302.h"
 #include "menu.h"
 #include "can_app.h"
+#include "tim.h"
+
+#include "log.h"
 
 //任务中优先级最高
 void vCont_task(void *argument)
@@ -37,8 +42,9 @@ void vCont_task(void *argument)
   {
     HAL_GPIO_TogglePin(GPIOE, GPIO_PIN_8);
   }
+  //HAL_TIM_Base_Start_IT(&htim14); //10ms
   /* Infinite loop */
-  for(;;)
+  for(;;) 
   {
 
 
@@ -99,12 +105,17 @@ void vData_task(void *argument)
     if(res!=FR_OK)s_printf("f_close:err");
 
 
+    log_buff_init(&log_buff_one); //初始化缓冲区
     /* Infinite loop */
   for(;;)
   {
 
-
-      osDelay(1000);
+    for(uint8_t i=0 ; i<31;i++)
+    {
+        s_printf("第%d项-> min:%d sec:%d - node:%d\r\n",i,log_buff_one.buf[i].min,log_buff_one.buf[i].sec,log_buff_one.buf[i].node);
+    }
+    
+      osDelay(2000);
   }
     /* USER CODE END data_acquire */
 }
@@ -123,6 +134,9 @@ void vData_task(void *argument)
 /*
   业务处理task       
 */
+
+uint8_t volatile manual_process = 0;  //默认状态下 人工未确认
+
 void vProcess_task(void *argument)
 {
   /* USER CODE BEGIN vprocess_task */
@@ -142,8 +156,30 @@ void vProcess_task(void *argument)
                
                while(xQueueReceive(Ec11_QueueHandle, &ec11_event, 0)==pdTRUE)   //如果存在之间等他跑完-用if一次只能拿一次事件
                {
-                    // 分支 A：有旋钮操作，处理光标移动或页面切换
-                    UI_HandleEc11Event(&st7735_one, ec11_event);  
+                // 等级判断必须在外层if；不然会吞事件
+                  if (ec11_event == long_press && manual_process == 0 && (node1_state.alarm_level >= 2 || node2_state.temp_level >= 4) )   //且未确认   
+                  {
+
+                          manual_process = 1; // 标记为人工已确认
+                          if(manual_process == 1)
+                          {
+                              log_rec_t temporary_log ;
+                              temporary_log.year = ds1302_one.time_data.year; //年月日-时分秒
+                              temporary_log.mon = ds1302_one.time_data.mon;
+                              temporary_log.day = ds1302_one.time_data.day;
+                              temporary_log.hour = ds1302_one.time_data.hour;
+                              temporary_log.min = ds1302_one.time_data.min;
+                              temporary_log.sec = ds1302_one.time_data.sec;
+                              temporary_log.ev = LOG_EV_ACK;  //人工已确认
+                              log_buff_save(&log_buff_one, &temporary_log);   //存入缓冲区
+                          }
+                          HAL_GPIO_WritePin(GPIOC, GPIO_PIN_13, GPIO_PIN_RESET); // 立即闭嘴，不用等下一次定时器回调
+                    
+                  }
+                  else {
+                     UI_HandleEc11Event(&st7735_one, ec11_event);  
+                  }
+                  
                }
             }
 
@@ -165,6 +201,10 @@ void vProcess_task(void *argument)
 }
 
 extern osMessageQueueId_t Can_queueHandle;  //can消息队列
+
+static uint8_t s_last_n1_level  = 0;  //上次n1等级
+static uint8_t s_last_n1_factor = 0;  //上次n1原因
+static uint8_t s_last_n2_level  = 0;  //n2故障等级
 void vCan_task(void *argument)
 {
   /* USER CODE BEGIN vCan_task */
@@ -182,7 +222,8 @@ void vCan_task(void *argument)
             {
                 case 0x202:   //从节点数据接收状态 - 回应帧 （数据位只有一个）
          
-                    if(temporary_data.Data[0]==1)   //接收成功
+                //g_param为ram中变量 中间会变；当下发成功后 接收到回应帧 将本次修改写入eeprom 防止丢失数据 
+                    if(temporary_data.Data[0]==1)   //接收成功  
                     {
                       if(param_save(&g_param))  UI_Commit_Send_State(SEND_ST_OK) ;  // 存储成功后 - 回应接收成功
                     }
@@ -198,13 +239,200 @@ void vCan_task(void *argument)
                     }
                     break;
 
-                case 0x220:     //从节点二-周期性状态汇报
-                memcpy(&node2_state,temporary_data.Data,8); 
-                UI_Notify_CAN_Fault(node2_state.temp_level); //通知顶部绘画
-                /*  待完善 需要加消息通知或消息队列-通知异常记录  */
+                case 0x203:   //从节点一状态回应
+                    if(temporary_data.Data[0]==0x01)
+                    {
+                        if(param_save(&g_param))  UI_Commit_Send_State(SEND_ST_OK) ;  // 存储成功后 - 回应接收成功
+                    }
+                    else if (temporary_data.Data[0] == 0xe2) 
+                    {
+                        UI_Commit_Send_State( SEND_ST_ERR_EEPROM) ;   //存储失败
+                    }
+
+                break;
+
+                
+                case 0x210: // 节点一周期状态汇报
+                node1_state.mode         = (uint8_t)((temporary_data.Data[0] >> 7) & 0x01U);
+                node1_state.active_check = (uint8_t)((temporary_data.Data[0] >> 2) & 0x01U);
+                node1_state.alarm_level  = (uint8_t)( temporary_data.Data[0]       & 0x03U);
+
+                node1_state.led_pwm      = (uint16_t)(((uint16_t)temporary_data.Data[1] << 8) | temporary_data.Data[2]);
+                node1_state.current_lux  = (uint16_t)(((uint16_t)temporary_data.Data[3] << 8) | temporary_data.Data[4]);
+                node1_state.current_tem  = (int8_t)temporary_data.Data[5];
+                node1_state.current_hem  = (int8_t)temporary_data.Data[6];
+                node1_state.alarm_factor = temporary_data.Data[7]; // 对称解析第8字节的故障原因
+
+                // 1. 顶部横幅：只在有异常时持续触发（0 不调用，让横幅自己 4 秒后消失）
+                if (node1_state.alarm_level != 0U) {
+                    UI_Notify_CAN_Fault((uint8_t)(node1_state.alarm_level + 2U));
+                }
+
+                // 2. 日志记录：放在 if 外面，确保从异常恢复到 0 时也能触发并更新状态
+                if ((node1_state.alarm_level != s_last_n1_level) ||
+                    (node1_state.alarm_factor != s_last_n1_factor))
+                {
+                    log_rec_t temporary_log = {0}; // 清零，避免未用字段残留脏数据
+                    temporary_log.year   = ds1302_one.time_data.year;
+                    temporary_log.mon    = ds1302_one.time_data.mon;
+                    temporary_log.day    = ds1302_one.time_data.day;
+                    temporary_log.hour   = ds1302_one.time_data.hour;
+                    temporary_log.min    = ds1302_one.time_data.min;
+                    temporary_log.sec    = ds1302_one.time_data.sec;
+
+                    temporary_log.node   = 1;
+                    temporary_log.reason = node1_state.alarm_factor;
+
+                    if (node1_state.alarm_level == 0U) {
+                        temporary_log.ev    = LOG_EV_RECOVER; // 异常 -> 正常
+                        temporary_log.level = 0;
+                    } else {
+                        temporary_log.ev    = LOG_EV_ALARM;   // 正常 -> 异常，或等级/原因变化
+                        temporary_log.level = (node1_state.alarm_level >= 2U) ? 4U : 3U; // 2->4紧急，1->3异常
+                    }
+
+                    log_buff_save(&log_buff_one, &temporary_log); // 存入缓冲区（后续可统一换成 log_add_event）
+
+                    // 更新上一次状态，防止同一故障反复记录
+                    s_last_n1_level  = node1_state.alarm_level;
+                    s_last_n1_factor = node1_state.alarm_factor;
+                }
+
+                break;
+
+                case 0x220:   // 从节点二-周期性状态汇报
+                memcpy(&node2_state, temporary_data.Data, 8);
+
+                // 1. 顶部横幅：只在 3/4 级时持续触发
+                if (node2_state.temp_level >= temp_high_lev3) {
+                    UI_Notify_CAN_Fault(node2_state.temp_level);
+                }
+
+                // 2. 日志记录：放在 if 外面，确保恢复(0/1/2)时也能触发
+                uint8_t cur_n2_alarm = (node2_state.temp_level >= temp_high_lev3) ? node2_state.temp_level : 0U;
+                if (s_last_n2_level != cur_n2_alarm)
+                {
+                    log_rec_t temporary_log = {0}; // 清零，防止未赋值字段带脏数据
+                    temporary_log.year   = ds1302_one.time_data.year;
+                    temporary_log.mon    = ds1302_one.time_data.mon;
+                    temporary_log.day    = ds1302_one.time_data.day;
+                    temporary_log.hour   = ds1302_one.time_data.hour;
+                    temporary_log.min    = ds1302_one.time_data.min;
+                    temporary_log.sec    = ds1302_one.time_data.sec;
+
+                    temporary_log.node   = 2;
+                    temporary_log.ev     = (cur_n2_alarm == 0U) ? LOG_EV_RECOVER : LOG_EV_ALARM;
+                    temporary_log.reason = node2_state.temp_level;
+                    temporary_log.level  = cur_n2_alarm; // 直接用过滤后的 0 / 3 / 4，不再误用 node1_state
+
+                    log_buff_save(&log_buff_one, &temporary_log);
+
+                    s_last_n2_level = cur_n2_alarm; // ★ 必须更新上一次状态，彻底去重
+                }
                 break;
             }
         }
   }
   /* USER CODE END vCan_task */
+}
+
+
+// 软件定时器调度任务
+extern osTimerId_t AlarmTimerHandle; //软件定时器句柄
+
+void vMonitorTask(void *argument)
+{
+  /* USER CODE BEGIN vMonitorTask */
+  uint8_t last_alarm_state = 0; // 记录上一次报警总状态，做边沿触发
+  
+  /* Infinite loop */
+  for(;;)
+  {
+    uint8_t current_condition_1 = (node1_state.alarm_level == 0) ? 0 : (node1_state.alarm_level + 2); // 3:一级, 4:二级
+    uint8_t current_condition_2 = node2_state.temp_level;                                            // 3:一级, 4:二级
+    
+
+    // 【新增核心逻辑】只要两个节点都不在二级异常(<4)了，立刻自动复位人工确认标志！
+    // 这样下次再进入 >=4 的状态时，manual_process 又是 0，蜂鸣器会再次响起
+    if (current_condition_1 < 4 && current_condition_2 < 4)
+    {
+        manual_process = 0; 
+    }
+    // 判断当前是否需要开启定时器
+    uint8_t current_alarm_state = (current_condition_1 >= 3 || current_condition_2 >= 3) ? 1 : 0;
+
+    // 【关键修复】只有从“不报警->报警”或“报警->不报警”的瞬间才操作定时器！
+    if(current_alarm_state != last_alarm_state)
+    {
+        if(current_alarm_state == 1)
+        {
+            osTimerStart(AlarmTimerHandle, pdMS_TO_TICKS(1)); // 启动周期定时器(1ms闪一次)
+        }
+        else 
+        {
+            osTimerStop(AlarmTimerHandle); // 停止定时器
+            // 全部恢复低电平关闭状态
+            HAL_GPIO_WritePin(GPIOE, GPIO_PIN_8, GPIO_PIN_RESET);
+            HAL_GPIO_WritePin(GPIOE, GPIO_PIN_10, GPIO_PIN_RESET);
+            HAL_GPIO_WritePin(GPIOE, GPIO_PIN_12, GPIO_PIN_RESET);
+            HAL_GPIO_WritePin(GPIOC, GPIO_PIN_13, GPIO_PIN_RESET);
+        }
+        last_alarm_state = current_alarm_state; // 更新状态
+    }
+    
+    osDelay(20); // 20ms 检查一次足够灵敏，且完全不占 CPU
+  }
+  /* USER CODE END vMonitorTask */
+}
+
+
+// frtos软件定时器 回调函数
+void AlarmTimer_Callback(void *argument)
+{
+    /* USER CODE BEGIN AlarmTimer_Callback */
+    // 同样在回调里对齐等级：0~2为正常，3为一级异常，4为二级最高异常
+    static uint32_t ms_conut_1 = 0; //初始为0
+    static uint32_t ms_conut_2 = 0; //初始为0
+    ms_conut_1++; //记录
+    ms_conut_2++; //记录
+
+    uint8_t current_condition_1 = (node1_state.alarm_level == 0) ? 0 : (node1_state.alarm_level + 2);
+    uint8_t current_condition_2 = node2_state.temp_level;
+
+    if(ms_conut_1 >= 200)
+    {
+        ms_conut_1 = 0;
+        // 1. 独立处理 节点1 指示灯 (PE8)
+        if(current_condition_1 >= 3) {
+            HAL_GPIO_TogglePin(GPIOE, GPIO_PIN_8);
+        } else {
+            HAL_GPIO_WritePin(GPIOE, GPIO_PIN_8, GPIO_PIN_RESET); // 节点1恢复正常时立刻灭灯
+        }
+
+        // 2. 独立处理 节点2 指示灯 (PE12)
+        if(current_condition_2 >= 3) {
+            HAL_GPIO_TogglePin(GPIOE, GPIO_PIN_12);
+        } else {
+            HAL_GPIO_WritePin(GPIOE, GPIO_PIN_12, GPIO_PIN_RESET); // 节点2恢复正常时立刻灭灯
+        }
+
+    }
+
+
+    // 3. 统一处理 蜂鸣器 (PC13)：只要任意一个节点达到二级异常(>=4)就响，只翻转一次！ 且人工尚未确认的情况下
+    if((current_condition_1 >= 4 || current_condition_2 >= 4 ) && (manual_process == 0) && ms_conut_2>=2) {
+        ms_conut_2 = 0;
+        HAL_GPIO_TogglePin(GPIOC, GPIO_PIN_13);
+    } else {
+        HAL_GPIO_WritePin(GPIOC, GPIO_PIN_13, GPIO_PIN_RESET);
+    }
+
+    // 4. 统一处理 最高级联合报警灯 (PE10)：两个节点同时达到二级异常(>=4)才闪
+    if(current_condition_1 >= 4 && current_condition_2 >= 4) {
+        HAL_GPIO_TogglePin(GPIOE, GPIO_PIN_10);
+        HAL_GPIO_WritePin(GPIOC, GPIO_PIN_13, GPIO_PIN_SET);  //长响
+    } else {
+        HAL_GPIO_WritePin(GPIOE, GPIO_PIN_10, GPIO_PIN_RESET);
+    }
+  /* USER CODE END AlarmTimer_Callback */
 }

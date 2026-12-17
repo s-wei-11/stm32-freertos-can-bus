@@ -83,6 +83,13 @@ const osThreadAttr_t Can_task_attributes = {
   .stack_size = 256 * 4,
   .priority = (osPriority_t) osPriorityLow,
 };
+/* Definitions for MonitorTask */
+osThreadId_t MonitorTaskHandle;
+const osThreadAttr_t MonitorTask_attributes = {
+  .name = "MonitorTask",
+  .stack_size = 256 * 4,
+  .priority = (osPriority_t) osPriorityNormal,
+};
 /* Definitions for Ec11_Queue */
 osMessageQueueId_t Ec11_QueueHandle;
 const osMessageQueueAttr_t Ec11_Queue_attributes = {
@@ -92,6 +99,11 @@ const osMessageQueueAttr_t Ec11_Queue_attributes = {
 osMessageQueueId_t Can_queueHandle;
 const osMessageQueueAttr_t Can_queue_attributes = {
   .name = "Can_queue"
+};
+/* Definitions for AlarmTimer */
+osTimerId_t AlarmTimerHandle;
+const osTimerAttr_t AlarmTimer_attributes = {
+  .name = "AlarmTimer"
 };
 
 /* Private function prototypes -----------------------------------------------*/
@@ -104,6 +116,8 @@ void vUI_task(void *argument);
 void vData_task(void *argument);
 void vProcess_task(void *argument);
 void vCan_task(void *argument);
+void vMonitorTask(void *argument);
+void AlarmTimer_Callback(void *argument);
 
 void MX_FREERTOS_Init(void); /* (MISRA C 2004 rule 8.1) */
 
@@ -145,6 +159,10 @@ void MX_FREERTOS_Init(void) {
   /* add semaphores, ... */
   /* USER CODE END RTOS_SEMAPHORES */
 
+  /* Create the timer(s) */
+  /* creation of AlarmTimer */
+  AlarmTimerHandle = osTimerNew(AlarmTimer_Callback, osTimerPeriodic, NULL, &AlarmTimer_attributes);
+
   /* USER CODE BEGIN RTOS_TIMERS */
   /* start timers, add new ones, ... */
   /* USER CODE END RTOS_TIMERS */
@@ -175,6 +193,9 @@ void MX_FREERTOS_Init(void) {
 
   /* creation of Can_task */
   Can_taskHandle = osThreadNew(vCan_task, NULL, &Can_task_attributes);
+
+  /* creation of MonitorTask */
+  MonitorTaskHandle = osThreadNew(vMonitorTask, NULL, &MonitorTask_attributes);
 
   /* USER CODE BEGIN RTOS_THREADS */
   /* add threads, ... */
@@ -274,6 +295,32 @@ __weak void vCan_task(void *argument)
     osDelay(1);
   }
   /* USER CODE END vCan_task */
+}
+
+/* USER CODE BEGIN Header_vMonitorTask */
+/**
+* @brief Function implementing the MonitorTask thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_vMonitorTask */
+__weak void vMonitorTask(void *argument)
+{
+  /* USER CODE BEGIN vMonitorTask */
+  /* Infinite loop */
+  for(;;)
+  {
+    osDelay(1);
+  }
+  /* USER CODE END vMonitorTask */
+}
+
+/* AlarmTimer_Callback function */
+__weak void AlarmTimer_Callback(void *argument)
+{
+  /* USER CODE BEGIN AlarmTimer_Callback */
+
+  /* USER CODE END AlarmTimer_Callback */
 }
 
 /* Private application code --------------------------------------------------*/

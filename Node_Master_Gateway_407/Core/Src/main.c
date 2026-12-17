@@ -82,7 +82,7 @@ int main(void)
 
   /* USER CODE END 1 */
 
-  /* MCU Configuration--------------------------------------------------------*/
+  /* MCU Configuration--------------------------------------------------------*/  
 
   /* Reset of all peripherals, Initializes the Flash interface and the Systick. */
   HAL_Init();
@@ -109,6 +109,7 @@ int main(void)
   MX_FATFS_Init();
   MX_TIM6_Init();
   MX_I2C2_Init();
+  MX_TIM14_Init();
   /* USER CODE BEGIN 2 */
 
 
@@ -202,9 +203,14 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
   }
   /* USER CODE BEGIN Callback 1 */
 
-  if (htim->Instance == TIM6) {
+  if (htim->Instance == TIM6) //2ms中断
+  {
     extern ecode_dev ecode_one;  
     ecode_getstate(&ecode_one);
+  }
+  if(htim->Instance == TIM14) //10ms中断
+  {
+      //HAL_GPIO_TogglePin(GPIOC,GPIO_PIN_13);
   }
   /* USER CODE END Callback 1 */
 }

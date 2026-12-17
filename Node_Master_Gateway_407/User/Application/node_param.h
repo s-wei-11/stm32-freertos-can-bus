@@ -70,6 +70,35 @@ typedef struct
 
 }node2_total_state;
 
+
+
+typedef struct {
+    uint8_t  mode;          // 当前模式：自动 / 手动
+    uint8_t  active_check;  // 检测教室当前是否有人 1有人/0没人
+
+    uint8_t  alarm_level;   // 当前温湿度告警等级 (normal, lev1, lev2)
+    uint8_t  alarm_factor;  // ★ 新增：对应故障原因 (位掩码)
+
+    int8_t   current_tem;   // 实测温度
+    int8_t   current_hem;   // 实测湿度
+
+    uint16_t led_pwm;       // 最终输出给硬件的 PWM 占空比 (0~1000)
+    uint16_t current_lux;   // 实测光照
+} node1_total_state;
+
+
+//用于节点一 故障码解析
+#define ALARM_NONE       (0x00U)      // 0: 正常无异常
+#define ALARM_TEM_HIGH   (1U << 0)    // bit0: 温度过高 (一级)
+#define ALARM_TEM_LOW    (1U << 1)    // bit1: 温度过低 (一级)
+#define ALARM_HUM_HIGH   (1U << 2)    // bit2: 湿度过高 (一级)
+#define ALARM_HUM_LOW    (1U << 3)    // bit3: 湿度过低 (一级)
+#define ALARM_TIMEOUT    (1U << 4)    // bit4: 手动开灯无人超时 (一级)
+#define ALARM_TEM_CRIT   (1U << 5)    // bit5: 温度严重超标 (二级)
+#define ALARM_HUM_CRIT   (1U << 6)    // bit6: 湿度严重超标 (二级)
+
+
+extern node1_total_state node1_state;   //节点一数据
 extern node2_total_state node2_state;   //节点二数据
 
 

@@ -61,8 +61,6 @@ void Error_Handler(void);
 #define LED_GPIO_Port GPIOC
 #define LEDC15_Pin GPIO_PIN_15
 #define LEDC15_GPIO_Port GPIOC
-#define ACTIVE_CHECK_Pin GPIO_PIN_1
-#define ACTIVE_CHECK_GPIO_Port GPIOB
 #define BUTTON_3_Pin GPIO_PIN_15
 #define BUTTON_3_GPIO_Port GPIOB
 #define DHT11_Pin GPIO_PIN_9

@@ -11,7 +11,7 @@
 #include "menu.h"
 #include "string.h"
 
-
+#include "log.h"
 /* =====================================================================
    ★ 面向 UI 的控制指令出口（框架骨架）
    笔记：
@@ -40,8 +40,21 @@ Can_data Can_data_queue[32];    //定义一个软件环形队列
 bool CanCmd_SendNode1Params(void)
 {
     uint8_t buf[8] = {0};
-    for (uint8_t i = 0; i < 7; i++) buf[i] = (uint8_t)g_param.node1_param[i];
-    return Can_TxStdData(&hcan1, 0x110, buf, 7);
+     // 第 0~3 个参数直接截断低 8 位发送
+    buf[0] = (uint8_t)g_param.node1_param[0]; // tem_max
+    buf[1] = (uint8_t)g_param.node1_param[1]; // tem_min        //负数存入会自动截断做成补码
+    buf[2] = (uint8_t)g_param.node1_param[2]; // hem_max
+    buf[3] = (uint8_t)g_param.node1_param[3]; // hem_min
+
+    // 第 4 个参数 (target_lux) 拆成高低位
+    buf[4] = (uint8_t)((g_param.node1_param[4] >> 8) & 0xFF); // 高 8 位
+    buf[5] = (uint8_t)(g_param.node1_param[4] & 0xFF);        // 低 8 位
+
+    // 第 5、第 6 个参数顺延到 buf[6] 和 buf[7]
+    buf[6] = (uint8_t)g_param.node1_param[5]; // time_out_min
+    buf[7] = (uint8_t)g_param.node1_param[6]; // reserved
+    
+    return Can_TxStdData(&hcan1, 0x111, buf, 8);    //发送8个字节 光照为两字节数据
 }
 
 bool CanCmd_SendNode1Control(void)
@@ -49,7 +62,27 @@ bool CanCmd_SendNode1Control(void)
     uint8_t buf[8] = {0};
     buf[0] = (uint8_t)g_param.node1_cont_p[0];   // 模式 0自动/1手动
     buf[1] = (uint8_t)g_param.node1_cont_p[1];   // 灯光 0-100
-    return Can_TxStdData(&hcan1, 0x111, buf, 2);        
+    bool state = Can_TxStdData(&hcan1, 0x110, buf, 2);
+    if(state == true)
+    {
+         log_rec_t temporary_log = {0}; // 清零，防止未赋值字段带脏数据
+                    temporary_log.year   = ds1302_one.time_data.year;
+                    temporary_log.mon    = ds1302_one.time_data.mon;
+                    temporary_log.day    = ds1302_one.time_data.day;
+                    temporary_log.hour   = ds1302_one.time_data.hour;
+                    temporary_log.min    = ds1302_one.time_data.min;
+                    temporary_log.sec    = ds1302_one.time_data.sec;
+
+                    temporary_log.node   = 0;   //主机下发
+                    temporary_log.ev     = LOG_EV_CMD;
+                    temporary_log.op     = 2;   //控制
+                    
+                  //  temporary_log.reason = node2_state.temp_level;
+                //    temporary_log.level  = cur_n2_alarm; // 直接用过滤后的 0 / 3 / 4，不再误用 node1_state
+
+                    log_buff_save(&log_buff_one, &temporary_log);
+    }
+    return state;        
 }
 
 bool CanCmd_SendNode2Control(void)

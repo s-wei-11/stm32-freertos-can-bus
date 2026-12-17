@@ -19,7 +19,7 @@
  *
  * 依赖关系：
  *   menu.h 只依赖 lcdxx_driver.h（因为函数参数要用 lcdxx_dev）。
- *   菜单数据表本身定义在 menu_core.c，不在这里。
+ *   菜单数据表定义在 menu_table.c，这里只有声明。
  * ========================================================================== */
 
 #include "lcdxx_driver.h"
@@ -247,11 +247,24 @@ extern UI_Manage_t UI_Content;
 extern char lcd_label[7][32];
 
 /* =============================================================================
- * 7. 菜单数据表（定义在 menu_core.c，const，放在 Flash）
+ * 7. 菜单数据表（定义在 menu_table.c，const，放在 Flash）
  * -----------------------------------------------------------------------------
- * 之所以在头文件里 extern，是因为 menu_core.c 内部的页面标题判断需要比较指针，
- * 同时也方便调试时直接查看。外部模块不应修改这些表。
+ * 表本身在 menu_table.c；这里只做声明，供 menu_core.c 做指针比较、页面标题判断。
+ * 外部模块不应修改这些表。
+ *
+ * MENU_COUNT_xxx 必须和数组长度一致，menu_table.c 末尾有 _Static_assert 检查。
+ * 加菜单项时：改数组 + 改这里的宏，忘了改宏会直接编译失败。
  * ========================================================================== */
+
+#define MENU_COUNT_SYS_MAIN         (3U)
+#define MENU_COUNT_LOG_SUB          (1U)
+#define MENU_COUNT_NODE_SUB         (4U)
+#define MENU_COUNT_NODE_DETAIL      (1U)
+#define MENU_COUNT_NODE1_PARAM      (8U)
+#define MENU_COUNT_NODE2_PARAM      (7U)
+#define MENU_COUNT_NODE1_CONTROL    (3U)
+#define MENU_COUNT_NODE2_CONTROL    (4U)
+
 extern const menu_item_t sys_main[];        /* 一级：系统状态 / 节点 / 日志 */
 extern const menu_item_t node_sub[];        /* 二级：节点1/2 详情、参数 */
 extern const menu_item_t log_sub[];         /* 二级：异常日志 */
@@ -261,3 +274,10 @@ extern const menu_item_t node1_param[];     /* 三级：节点1 参数列表 */
 extern const menu_item_t node2_param[];     /* 三级：节点2 参数列表 */
 extern const menu_item_t node1_control[];   /* 四级：节点1 人工控制 */
 extern const menu_item_t node2_control[];   /* 四级：节点2 人工控制 */
+
+/* 菜单表里 Item_Action 用到的动作函数（定义在 menu_core.c）。
+ * menu_table.c 要拿它们的地址填进 .action 字段，所以不能是 static。 */
+void Action_Send_Node1_Params(void);
+void Action_Send_Node1_Control(void);
+void Action_Send_Node2_Params(void);
+void Action_Send_Node2_Control(void);

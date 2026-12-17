@@ -39,7 +39,7 @@ static const SysParam_t k_default_param = {
     .magic = param_magic,
     .node1_cont_p = { 0, 0 },                 /* 模式=自动, 灯光=0 */
     .node2_cont_p = { 0, 0, 0 },              /* 模式=自动, 风扇=0, 百叶窗=0 */
-    .node1_param  = { 45, -10, 90, 10, 50, 5, 5 },
+    .node1_param  = { 45, -10, 90, 10, 400, 5, 5 },
     .node2_param  = { 40, 60, 80, 10, 5, 2 },   /* ★ 修改 2026-10：补第 6 位 = 温度滞回阈值 2℃；前 5 位是原有默认值 */
 };
 
@@ -48,20 +48,20 @@ SysParam_t g_param = {
     .magic = param_magic,
     .node1_cont_p = { 0, 0 },
     .node2_cont_p = { 0, 0, 0 },
-    .node1_param  = { 45, -10, 90, 10, 50, 5, 5 },
+    .node1_param  = { 45, -10, 90, 10, 400, 5, 5 },
     .node2_param  = { 40, 60, 80, 10, 5, 2 },   /* ★ 修改 2026-10：补第 6 位 = 温度滞回阈值 2℃；前 5 位是原有默认值 */
 };
 
 
-//定义一个节点二数据对象 用于接收can数据帧
+//定义一个节点二数据对象 用于接收can数据帧  //这个不需要存储到eeprom 实时变化的 用于中控“菜单”实时显示
 node2_total_state node2_state;
-
+node1_total_state node1_state;
 
 /**
  * @brief 读取参数-将数据读取至传入的obj对象
  * 
  * @param obj       
- * @return true 
+ * @return true   
  * @return false 
  */
 bool param_read(SysParam_t * obj)

@@ -108,7 +108,7 @@ void ecode_trigger(ecode_dev * dev,ecode_state event)
         break;
 
         case long_press:     //长按
-            HAL_GPIO_TogglePin(GPIOE, GPIO_PIN_12);
+         //   HAL_GPIO_TogglePin(GPIOE, GPIO_PIN_12);
             xQueueSendFromISR(Ec11_QueueHandle , &event, &TaskWoken);
         break;
 
@@ -202,6 +202,7 @@ void frtos_app_init()
     //初始化eeprom - 存储参数等
     param_init(&g_param);
 
+    
 
 
 }
