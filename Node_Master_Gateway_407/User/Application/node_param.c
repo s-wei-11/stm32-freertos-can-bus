@@ -52,6 +52,7 @@ SysParam_t g_param = {
     .node2_param  = { 40, 60, 80, 10, 5, 2 },   /* ★ 修改 2026-10：补第 6 位 = 温度滞回阈值 2℃；前 5 位是原有默认值 */
 };
 
+SysParam_t s_last_param; // 只用来做日志对比的 RAM 快照
 
 //定义一个节点二数据对象 用于接收can数据帧  //这个不需要存储到eeprom 实时变化的 用于中控“菜单”实时显示
 node2_total_state node2_state;

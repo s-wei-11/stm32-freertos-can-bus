@@ -50,6 +50,7 @@
 // #include "flash_write.h"    /* g_param：参数真正存放的地方 */
 #include "ecode.h"          /* cw / ccw / single_click ... 旋钮事件编号 */
 #include "node_param.h"
+#include "log.h"
 #include <stdio.h>          /* snprintf */
 #include <stdint.h>
 #include <string.h>         /* memset */
@@ -129,6 +130,12 @@ static const char *s_last_title = NULL;
 /* 已画出的故障等级。相同就不重画；0 表示当前没有画横幅。 */
 static uint8_t s_fault_drawn = 0U;
 
+/* 日志页：0=列表，1=详情 */
+static uint8_t s_log_detail = 0U;
+
+/* 上一次画日志列表时的写指针，用来发现“有新日志” */
+static uint16_t s_log_head_seen = 0U;
+
 /* =============================================================================
  * 3. 内部函数声明
  * -----------------------------------------------------------------------------
@@ -170,6 +177,8 @@ static void     Draw_List_Param_Row(lcdxx_dev *dev, const menu_item_t *item,
                                     uint8_t actual_idx, uint16_t y);
 static void     Draw_List_Plain_Row(lcdxx_dev *dev, const menu_item_t *item,
                                     uint8_t actual_idx, uint16_t y);
+static void     Draw_Log_List(lcdxx_dev *dev);
+static void     Draw_Log_Detail(lcdxx_dev *dev);
 static void     Middle_Update(lcdxx_dev *dev);
 
 static void     Draw_Editor_Toggle(lcdxx_dev *dev, const menu_item_t *item, int16_t value, int16_t min);
@@ -496,7 +505,7 @@ static const char *Get_Current_Page_Title(const menu_item_t *menu)
 {
     if (menu == sys_main)       return "系统状态";
     if (menu == node_sub)       return "节点列表";
-    if (menu == log_sub)        return "异常日志";
+    if (menu == log_sub)        return "Event Log";
     if (menu == node1_detail)   return "Node1详情";
     if (menu == node2_detail)   return "Node2详情";
     if (menu == node1_param)    return "Node1参数";
@@ -771,9 +780,75 @@ static void Draw_List_Plain_Row(lcdxx_dev *dev, const menu_item_t *item,
                     selected ? BLACK : WHITE);
 }
 
+/* ---- 日志页：最近 30 条，最新的在最上面 ---- */
+static void Draw_Log_List(lcdxx_dev *dev)
+{
+    uint16_t count   = log_buff_count(&log_buff_one);
+    uint8_t  win_top = UI_Content.win_top;
+    uint8_t  cursor  = (uint8_t)UI_Content.cursor;
+
+    for (uint8_t row = 0U; row < UI_MIDDLE_ROW_COUNT; row++) {
+        uint16_t y = (uint16_t)(UI_ROW_Y0 + row * UI_ROW_HEIGHT);
+        uint16_t idx = (uint16_t)(win_top + row);
+        log_rec_t rec;
+        char line[24];
+
+        lcdxx_dma_sync_area_fill(dev, 4, y, 155, (uint16_t)(y + 15U), WHITE);
+
+        if (idx < count && log_buff_get(&log_buff_one, idx, &rec)) {
+            log_format_short(&rec, line, sizeof(line));
+            lcdxx_show_text(dev, 6, y, line,
+                            (idx == cursor) ? WHITE : BLACK,
+                            (idx == cursor) ? BLACK : WHITE);
+        }
+    }
+
+    if (count == 0U) {
+        lcdxx_show_text(dev, 6, (uint16_t)(UI_ROW_Y0 + 2U * UI_ROW_HEIGHT),
+                        "No Log", BLACK, WHITE);
+    }
+
+    s_log_head_seen = log_buff_head(&log_buff_one);
+}
+
+/* ---- 日志详情：把单条记录拆成 5 行显示 ---- */
+static void Draw_Log_Detail(lcdxx_dev *dev)
+{
+    log_rec_t rec;
+    char lines[5][24];
+
+    if (!log_buff_get(&log_buff_one, (uint16_t)UI_Content.cursor, &rec)) {
+        for (uint8_t row = 0U; row < UI_MIDDLE_ROW_COUNT; row++) {
+            uint16_t y = (uint16_t)(UI_ROW_Y0 + row * UI_ROW_HEIGHT);
+            lcdxx_dma_sync_area_fill(dev, 4, y, 155, (uint16_t)(y + 15U), WHITE);
+        }
+        lcdxx_show_text(dev, 6, (uint16_t)(UI_ROW_Y0 + 2U * UI_ROW_HEIGHT),
+                        "No Log", BLACK, WHITE);
+        return;
+    }
+
+    log_format_detail(&rec, lines);
+    for (uint8_t row = 0U; row < UI_MIDDLE_ROW_COUNT; row++) {
+        uint16_t y = (uint16_t)(UI_ROW_Y0 + row * UI_ROW_HEIGHT);
+        lcdxx_dma_sync_area_fill(dev, 4, y, 155, (uint16_t)(y + 15U), WHITE);
+        if (lines[row][0] != '\0') {
+            lcdxx_show_text(dev, 6, y, lines[row], BLACK, WHITE);
+        }
+    }
+}
+
 /* 中部总入口：看板页刷 5 行数据，列表页刷菜单行 */
 static void Middle_Update(lcdxx_dev *dev)
 {
+    if (UI_Content.cur_menu == log_sub) {
+        if (s_log_detail != 0U) {
+            Draw_Log_Detail(dev);
+        } else {
+            Draw_Log_List(dev);
+        }
+        return;
+    }
+
     if (Is_Dashboard_Page(UI_Content.cur_menu)) {
         /* ---- 看板：5 行监控数据 ---- */
         Format_Dashboard_Data();
@@ -1066,6 +1141,22 @@ static void Bottom_Update(lcdxx_dev *dev)
         return;
     }
 
+    /* 日志页：显示选中条目的序号和总数，不走普通菜单项 */
+    if (UI_Content.cur_menu == log_sub) {
+        uint16_t count = log_buff_count(&log_buff_one);
+        uint16_t sel = (count > 0U) ? (uint16_t)(UI_Content.cursor + 1) : 0U;
+        char text[16];
+        uint16_t x;
+
+        lcdxx_dma_sync_area_fill(dev, UI_AREA_X0, UI_BOTTOM_Y0,
+                                 UI_AREA_X1, UI_BOTTOM_Y1, WHITE);
+        lcdxx_show_text(dev, 6, 108, "Scroll", BLACK, WHITE);
+        snprintf(text, sizeof(text), "[%u/%u]", (unsigned)sel, (unsigned)count);
+        x = (uint16_t)(UI_AREA_X1 - (uint16_t)strlen(text) * 8U);
+        lcdxx_show_text(dev, x, 108, text, BLACK, WHITE);
+        return;
+    }
+
     item = &UI_Content.cur_menu[UI_Content.cursor];
 
     /* 3) 调参态：参数编辑器 */
@@ -1120,6 +1211,36 @@ static void Redraw_Page(lcdxx_dev *dev)
 static void EC11_On_Rotate(lcdxx_dev *dev, int8_t dir)
 {
     const menu_item_t *item;
+
+    /* 日志页：cursor = 选中的日志下标（0=最新），win_top = 窗口第一条 */
+    if (UI_Content.cur_menu == log_sub) {
+        uint16_t count = log_buff_count(&log_buff_one);
+        int16_t  next;
+
+        if (count == 0U) {
+            return;
+        }
+
+        next = (int16_t)UI_Content.cursor + dir;
+        if (next < 0) {
+            next = (int16_t)count - 1;
+        }
+        if (next >= (int16_t)count) {
+            next = 0;
+        }
+        UI_Content.cursor = (int8_t)next;
+
+        if ((uint8_t)UI_Content.cursor < UI_Content.win_top) {
+            UI_Content.win_top = (uint8_t)UI_Content.cursor;
+        } else if ((uint16_t)UI_Content.cursor >=
+                   (uint16_t)(UI_Content.win_top + UI_MIDDLE_ROW_COUNT)) {
+            UI_Content.win_top = (uint8_t)(UI_Content.cursor - (UI_MIDDLE_ROW_COUNT - 1U));
+        }
+
+        Middle_Update(dev);
+        Bottom_Update(dev);
+        return;
+    }
 
     if (UI_Content.item_count == 0U) {
         return;                         /* 空菜单：没有可以移动的项 */
@@ -1191,6 +1312,17 @@ static void EC11_On_Click(lcdxx_dev *dev)
 {
     const menu_item_t *selected;
 
+    /* 日志页：单击在“列表 / 详情”之间切换 */
+    if (UI_Content.cur_menu == log_sub) {
+        if (log_buff_count(&log_buff_one) == 0U) {
+            return;
+        }
+        s_log_detail = (s_log_detail == 0U) ? 1U : 0U;
+        Middle_Update(dev);
+        Bottom_Update(dev);
+        return;
+    }
+
     if (UI_Content.item_count == 0U) {
         return;
     }
@@ -1204,6 +1336,10 @@ static void EC11_On_Click(lcdxx_dev *dev)
         }
         if (UI_Content.cur_stack_depth >= UI_STACK_MAX_DEPTH) {
             return;                     /* 栈满：不再往下进 */
+        }
+
+        if (selected->children == log_sub) {
+            s_log_detail = 0U;          /* 每次进入日志页都从列表开始 */
         }
 
         /* 1) 记录当前现场 */
@@ -1265,6 +1401,14 @@ static void EC11_On_Click(lcdxx_dev *dev)
  */
 static void EC11_On_Long_Press(lcdxx_dev *dev)
 {
+    /* 日志详情页：长按先返回日志列表；列表页长按再交给下面正常出栈 */
+    if (UI_Content.cur_menu == log_sub && s_log_detail != 0U) {
+        s_log_detail = 0U;
+        Middle_Update(dev);
+        Bottom_Update(dev);
+        return;
+    }
+
     if (UI_Content.is_editing == 1U) {
         UI_Content.is_editing = 0U;
         Clear_bottom(dev, WHITE);
@@ -1302,6 +1446,7 @@ static void EC11_On_Double_Press(lcdxx_dev *dev)
     UI_Content.win_top         = 0;
     UI_Content.is_editing      = 0;
     UI_Content.cur_stack_depth = 0;
+    s_log_detail               = 0U;
 
     Redraw_Page(dev);
 }
@@ -1368,6 +1513,8 @@ void UI_Init(lcdxx_dev *dev)
     s_fault_tick      = 0U;
     s_last_title      = NULL;
     s_fault_drawn     = 0U;
+    s_log_detail      = 0U;
+    s_log_head_seen   = 0U;
 
     /* 3) 清屏 + 边框 */
     Clear_top(dev, WHITE);
@@ -1435,6 +1582,16 @@ void UI_Periodic_Update(lcdxx_dev *dev)
             uint16_t y = (uint16_t)(UI_ROW_Y0 + (i - 1U) * UI_ROW_HEIGHT);
 
             lcdxx_show_text(dev, 6, y, lcd_label[i], BLACK, WHITE);
+        }
+    }
+
+    /* ---- 4b) 日志页：停在最新一条时，有新记录就刷新列表 ----
+     * 如果用户正在翻看较旧的记录（cursor != 0），不自动刷新，避免选中的行突然跳走。 */
+    if (UI_Content.cur_menu == log_sub && s_log_detail == 0U &&
+        UI_Content.cursor == 0) {
+        if (log_buff_head(&log_buff_one) != s_log_head_seen) {
+            Middle_Update(dev);
+            Bottom_Update(dev);
         }
     }
 

@@ -4,6 +4,8 @@
 产出位置：`default-workspace\menu_refactor\`
 验证：用工程同款 `arm-none-eabi-gcc 14.3.1`，按 `compile_commands.json` 的完整头文件路径，`-Wall -Wextra -std=gnu11 -fsyntax-only` 编译通过（0 error / 0 warning）。
 
+> 日志模块（`log.h` / `log.c`、日志页、SD 写入）的设计说明见 [LOG_SYSTEM.md](LOG_SYSTEM.md)。
+
 > 这次没有直接覆盖你工程里的文件，因为你在我评审之后又改过 `menu_core.c`
 > （20:36 那次，加了双击清栈）。所以我把新版放在工作区，方便你先 diff 再替换。
 > 替换步骤在最后一节。

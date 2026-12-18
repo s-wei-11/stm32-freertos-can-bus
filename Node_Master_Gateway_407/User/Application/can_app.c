@@ -12,6 +12,8 @@
 #include "string.h"
 
 #include "log.h"
+#include <stdbool.h>
+#include <stdint.h>
 /* =====================================================================
    ★ 面向 UI 的控制指令出口（框架骨架）
    笔记：
@@ -36,7 +38,6 @@
 
 Can_data Can_data_queue[32];    //定义一个软件环形队列 
 
-
 bool CanCmd_SendNode1Params(void)
 {
     uint8_t buf[8] = {0};
@@ -54,7 +55,35 @@ bool CanCmd_SendNode1Params(void)
     buf[6] = (uint8_t)g_param.node1_param[5]; // time_out_min
     buf[7] = (uint8_t)g_param.node1_param[6]; // reserved
     
-    return Can_TxStdData(&hcan1, 0x111, buf, 8);    //发送8个字节 光照为两字节数据
+    bool state  =   Can_TxStdData(&hcan1, 0x111, buf, 8);    //发送8个字节 光照为两字节数据
+    if(state ==true )
+    {
+        for(uint8_t i=0; i<7 ;i++)
+        {
+            if( g_param.node1_param[i] != s_last_param.node1_param[i] )
+            {
+                log_rec_t temporary_log = {0}; // 清零，防止未赋值字段带脏数据
+                temporary_log.year   = ds1302_one.time_data.year;
+                temporary_log.mon    = ds1302_one.time_data.mon;
+                temporary_log.day    = ds1302_one.time_data.day;
+                temporary_log.hour   = ds1302_one.time_data.hour;
+                temporary_log.min    = ds1302_one.time_data.min;
+                temporary_log.sec    = ds1302_one.time_data.sec;
+
+                temporary_log.node    = 1;                               // 目标节点1（主机下发给节点1）
+                temporary_log.ev      = LOG_EV_CMD;
+                temporary_log.op      = 1;                               // 参数
+                temporary_log.reason  = i;                               // 参数下标 (0~6)
+                temporary_log.old_val = s_last_param.node1_param[i];     // 修改之前的数值
+                temporary_log.value   = g_param.node1_param[i];          // 修改后的值 
+
+                log_buff_save(&log_buff_one, &temporary_log);
+                s_last_param.node1_param[i] = g_param.node1_param[i];    // 更新
+            }
+        }
+    }
+
+    return state;
 }
 
 bool CanCmd_SendNode1Control(void)
@@ -65,22 +94,32 @@ bool CanCmd_SendNode1Control(void)
     bool state = Can_TxStdData(&hcan1, 0x110, buf, 2);
     if(state == true)
     {
-         log_rec_t temporary_log = {0}; // 清零，防止未赋值字段带脏数据
-                    temporary_log.year   = ds1302_one.time_data.year;
-                    temporary_log.mon    = ds1302_one.time_data.mon;
-                    temporary_log.day    = ds1302_one.time_data.day;
-                    temporary_log.hour   = ds1302_one.time_data.hour;
-                    temporary_log.min    = ds1302_one.time_data.min;
-                    temporary_log.sec    = ds1302_one.time_data.sec;
+        for(uint8_t i = 0; i<2;i++) //参数只有两个
+        {
+            if(g_param.node1_cont_p[i] != s_last_param.node1_cont_p[i])
+            {
+                log_rec_t temporary_log = {0}; // 清零，防止未赋值字段带脏数据
+                temporary_log.year   = ds1302_one.time_data.year;
+                temporary_log.mon    = ds1302_one.time_data.mon;
+                temporary_log.day    = ds1302_one.time_data.day;
+                temporary_log.hour   = ds1302_one.time_data.hour;
+                temporary_log.min    = ds1302_one.time_data.min;
+                temporary_log.sec    = ds1302_one.time_data.sec;
 
-                    temporary_log.node   = 0;   //主机下发
-                    temporary_log.ev     = LOG_EV_CMD;
-                    temporary_log.op     = 2;   //控制
-                    
-                  //  temporary_log.reason = node2_state.temp_level;
+                temporary_log.node    = 1;                               // 目标节点1（主机下发给节点1）
+                temporary_log.ev      = LOG_EV_CMD;
+                temporary_log.op      = 2;                               // 控制
+                temporary_log.reason  = i;                               // 控制项下标 (0=模式 1=灯光)
+                temporary_log.old_val = s_last_param.node1_cont_p[i];    // 修改之前的数值
+                temporary_log.value   = g_param.node1_cont_p[i];         // 修改后的值 
+
+                //  temporary_log.reason = node2_state.temp_level;
                 //    temporary_log.level  = cur_n2_alarm; // 直接用过滤后的 0 / 3 / 4，不再误用 node1_state
 
-                    log_buff_save(&log_buff_one, &temporary_log);
+                log_buff_save(&log_buff_one, &temporary_log);
+                s_last_param.node1_cont_p[i] = g_param.node1_cont_p[i] ; // 发送成功且存完了 就将数值替换
+            } 
+        }
     }
     return state;        
 }
@@ -91,7 +130,34 @@ bool CanCmd_SendNode2Control(void)
     buf[0] = (uint8_t)g_param.node2_cont_p[0];   // 模式
     buf[1] = (uint8_t)g_param.node2_cont_p[1];   // 风扇
     buf[2] = (uint8_t)g_param.node2_cont_p[2];   // 百叶窗
-    return Can_TxStdData(&hcan1, 0x120, buf, 3);
+    bool state = Can_TxStdData(&hcan1, 0x120, buf, 3);
+    if( state == true )
+    {
+        for (uint8_t i=0; i<3; i++) 
+        {
+            if(g_param.node2_cont_p[i] != s_last_param.node2_cont_p[i] )
+            {
+                log_rec_t temporary_log = {0}; // 清零，防止未赋值字段带脏数据
+                temporary_log.year   = ds1302_one.time_data.year;
+                temporary_log.mon    = ds1302_one.time_data.mon;
+                temporary_log.day    = ds1302_one.time_data.day;
+                temporary_log.hour   = ds1302_one.time_data.hour;
+                temporary_log.min    = ds1302_one.time_data.min;
+                temporary_log.sec    = ds1302_one.time_data.sec;
+
+                temporary_log.node    = 2;                               // 目标节点2（主机下发给节点2）
+                temporary_log.ev      = LOG_EV_CMD;
+                temporary_log.op      = 2;                               // 控制
+                temporary_log.reason  = i;                               // 控制项下标 (0=模式 1=风扇 2=百叶窗)
+                temporary_log.old_val = s_last_param.node2_cont_p[i];    // 修改之前的数值
+                temporary_log.value   = g_param.node2_cont_p[i];         // 修改后的值 
+
+                log_buff_save(&log_buff_one, &temporary_log);
+                s_last_param.node2_cont_p[i] = g_param.node2_cont_p[i] ; // 发送成功且存完了 就将数值替换
+            }
+        }
+    }
+    return state;
 }
 
 /* 参数帧的"有效标记"，必须与从节点 User\Application\function.h 里的
@@ -147,22 +213,51 @@ bool CanCmd_SendNode2Params(void)
     uint8_t i;
 
     /* ★ 修改 2026-10：[0][1] magic 改成小端，先低字节再高字节。
-     *   原来发的是 buf[0]=高字节，从节点按 uint16_t 读出来成了 0xAA55，
-     *   于是下次上电判定"EEPROM 没写过"，参数被恢复默认值。 */
+-   原来发的是 buf[0]=高字节，从节点按 uint16_t 读出来成了 0xAA55，
+-   于是下次上电判定"EEPROM 没写过"，参数被恢复默认值。 */
     buf[0] = (uint8_t)(NODE2_MAGIC_NUM & 0xFFU);
     buf[1] = (uint8_t)(NODE2_MAGIC_NUM >> 8);
 
     /* ★ 修改 2026-10：[2..7] 一次发全 6 个参数（一/二/三级阈值、二级/三级超时、温度滞回）。
-     *   原来是 for (i=2; i<5; i++) 取 node2_param[2..4]，结果三级阈值被当成一级阈值发出去，
-     *   超时和滞回两个字段根本没发；而且只发 5 字节，结构体后 3 个字节还是 EEPROM 里的旧值。 */
+-   原来是 for (i=2; i<5; i++) 取 node2_param[2..4]，结果三级阈值被当成一级阈值发出去，
+-   超时和滞回两个字段根本没发；而且只发 5 字节，结构体后 3 个字节还是 EEPROM 里的旧值。 */
     for (i = 0U; i < 6U; i++) {
         buf[2U + i] = Param_ToU8(g_param.node2_param[i]);
     }
 
     /* ★ 修改 2026-10：帧长 5 → 8。8 字节 = magic(2) + 6 个参数，正好是 CAN 单帧上限 */ 
-    return Can_TxStdData(&hcan1, 0x121, buf, 8);
-}
 
+    bool state = Can_TxStdData(&hcan1, 0x121, buf, 8);
+
+    if (state == true)
+    {
+        for (uint8_t i = 0U; i < 6U; i++) // 注意：是 6 个参数，不是 8 个字节（buf[0..1]是magic，不用比）
+        {
+            if (g_param.node2_param[i] != s_last_param.node2_param[i])
+            {
+                log_rec_t temporary_log = {0}; // 清零，防止未赋值字段带脏数据
+                temporary_log.year   = ds1302_one.time_data.year;
+                temporary_log.mon    = ds1302_one.time_data.mon;
+                temporary_log.day    = ds1302_one.time_data.day;
+                temporary_log.hour   = ds1302_one.time_data.hour;
+                temporary_log.min    = ds1302_one.time_data.min;
+                temporary_log.sec    = ds1302_one.time_data.sec;
+
+                temporary_log.node    = 2;                               // 目标节点2（或按你图二写 0 表示主机下发）
+                temporary_log.ev      = LOG_EV_CMD;                      // 事件：下发指令
+                temporary_log.op      = 1;                               // 1=参数
+                temporary_log.reason  = i;                               // 参数下标 (0~5)
+                temporary_log.old_val = s_last_param.node2_param[i];     // 修改之前的数值
+                temporary_log.value   = g_param.node2_param[i];          // 修改后的值
+
+                log_buff_save(&log_buff_one, &temporary_log);
+                s_last_param.node2_param[i] = g_param.node2_param[i];    // 更新快照
+            }
+        }
+    }
+
+    return state;
+}
 extern osMessageQueueId_t Can_queueHandle;  //can消息队列
 
 extern osThreadId_t Can_taskHandle;     //can数据处理task

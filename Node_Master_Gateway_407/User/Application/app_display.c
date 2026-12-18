@@ -29,8 +29,6 @@
 #include "can_app.h"
 #include "tim.h"
 
-#include "log.h"
-
 //任务中优先级最高
 void vCont_task(void *argument)
 {
@@ -81,55 +79,100 @@ void vUI_task(void *argument)
 FATFS SD;       //
 FIL file_one;   //定义文件句柄 字节过大不可放入task中 容易撑爆栈内存 有几百字节 
 
-char tfread_buffer[128] __attribute__((aligned(4)))= {0}; //tf卡读取 接收缓冲区（确保清零） 注意内存对齐
 void vData_task(void *argument)
 {
     /* USER CODE BEGIN data_acquire */
-    
-    extern FATFS SD;
-    extern FIL file_one;
-    FRESULT res;    //存储函数失败/成功结果
+
+    FRESULT res;
+    UINT    bw;
+    uint8_t pending_sync = 0U;
+    bool    file_open = false;
+    static const char csv_header[] =
+        "datetime,node,event,level,reason,op,old_val,value,detail\r\n";
+
     vTaskDelay(500);
 
-    res=f_mount(&SD, "0:", 1);  //立即挂载
-    if(res!=FR_OK)s_printf("f_mount:err");
-    UINT bw;
-
-    res=f_open(&file_one, "0:/sha_dan.txt",FA_CREATE_ALWAYS | FA_WRITE );
-    if(res!=FR_OK)s_printf("f_open:err");
-    char data[]="周子弱大傻蛋！！！！";
-
-    res=f_write(&file_one, data, strlen(data), &bw);
-    if(res!=FR_OK)s_printf("f_write:err"),s_printf("write res=%d bw=%d\r\n", res, bw);
-    res=f_close(&file_one);
-    if(res!=FR_OK)s_printf("f_close:err");
-
-
-    log_buff_init(&log_buff_one); //初始化缓冲区
-    /* Infinite loop */
-  for(;;)
-  {
-
-    for(uint8_t i=0 ; i<31;i++)
+    for (;;)
     {
-        s_printf("第%d项-> min:%d sec:%d - node:%d\r\n",i,log_buff_one.buf[i].min,log_buff_one.buf[i].sec,log_buff_one.buf[i].node);
+        /* SD 卡没插/挂载失败时每秒重试一次；LCD 的日志缓冲不受影响 */
+        if (!file_open)
+        {
+            res = f_mount(&SD, "0:", 1);
+            if (res == FR_OK)
+            {
+                res = f_open(&file_one, "0:/LOG.CSV", FA_OPEN_APPEND | FA_WRITE);
+                if (res == FR_OK)
+                {
+                    file_open = true;
+                    if (f_size(&file_one) == 0U)
+                    {
+                        res = f_write(&file_one, csv_header,
+                                      (UINT)(sizeof(csv_header) - 1U), &bw);
+                        if (res != FR_OK)
+                        {
+                            (void)f_close(&file_one);
+                            file_open = false;
+                        }
+                        else
+                        {
+                            (void)f_sync(&file_one);
+                        }
+                    }
+                }
+                else
+                {
+                    s_printf("LOG open err=%d\r\n", (int)res);
+                }
+            }
+            else
+            {
+                s_printf("SD mount err=%d\r\n", (int)res);
+            }
+
+            if (!file_open)
+            {
+                vTaskDelay(pdMS_TO_TICKS(1000));
+                continue;
+            }
+        }
+
+        {
+            log_rec_t rec;
+            if (log_sd_read(&rec, 500U))
+            {
+                static char csv_line[384];
+                log_format_csv(&rec, csv_line, sizeof(csv_line));
+                res = f_write(&file_one, csv_line, (UINT)strlen(csv_line), &bw);
+                if (res != FR_OK || bw != (UINT)strlen(csv_line))
+                {
+                    s_printf("LOG write err=%d bw=%u\r\n", (int)res, (unsigned)bw);
+                    (void)f_close(&file_one);
+                    file_open = false;
+                    pending_sync = 0U;
+                    continue;
+                }
+                pending_sync++;
+                if (pending_sync >= 4U)
+                {
+                    if (f_sync(&file_one) != FR_OK)
+                    {
+                        s_printf("LOG sync err\r\n");
+                    }
+                    pending_sync = 0U;
+                }
+            }
+            else if (pending_sync > 0U)
+            {
+                if (f_sync(&file_one) != FR_OK)
+                {
+                    s_printf("LOG sync err\r\n");
+                }
+                pending_sync = 0U;
+            }
+        }
     }
-    
-      osDelay(2000);
-  }
     /* USER CODE END data_acquire */
 }
-
-
-  /* if (res==FR_OK) {
-    UINT br;  //用来记录实际读了多少字节
-  //  s_printf("写入成功,写了%d字节\r\n",bw);
-    f_open(&file_one, "0:/sha_dan.txt", FA_READ);
-    f_read(&file_one, tfread_buffer, sizeof(tfread_buffer)-1 , &br);
-    tfread_buffer[br] = '\0';
-   // s_printf("\r\n读取成功-内容为:\r\n \t%s | 字节数为%d",tfread_buffer,br);
-    f_close(&file_one);
-  } */
 
 /*
   业务处理task       
@@ -161,15 +204,15 @@ void vProcess_task(void *argument)
                   {
 
                           manual_process = 1; // 标记为人工已确认
-                          if(manual_process == 1)
                           {
-                              log_rec_t temporary_log ;
+                              log_rec_t temporary_log = {0}; // 清零，避免未用字段带脏数据
                               temporary_log.year = ds1302_one.time_data.year; //年月日-时分秒
                               temporary_log.mon = ds1302_one.time_data.mon;
                               temporary_log.day = ds1302_one.time_data.day;
                               temporary_log.hour = ds1302_one.time_data.hour;
                               temporary_log.min = ds1302_one.time_data.min;
                               temporary_log.sec = ds1302_one.time_data.sec;
+                              temporary_log.node = 0;      // 0=主机
                               temporary_log.ev = LOG_EV_ACK;  //人工已确认
                               log_buff_save(&log_buff_one, &temporary_log);   //存入缓冲区
                           }

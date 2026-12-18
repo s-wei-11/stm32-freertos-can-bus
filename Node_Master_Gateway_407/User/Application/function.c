@@ -22,6 +22,7 @@
 #include "key.h"
 #include "delay.h"
 #include "node_param.h"
+#include "log.h"
 
 SemaphoreHandle_t uart_mux=NULL;    //建立句柄变量
 void uartmux_init()
@@ -201,8 +202,11 @@ void frtos_app_init()
 
     //初始化eeprom - 存储参数等
     param_init(&g_param);
+    s_last_param = g_param; //留一份修改前记录
 
-    
+    //日志：任务启动前初始化环形缓冲和 SD 队列
+    log_buff_init(&log_buff_one);
+    log_sd_init();
 
 
 }

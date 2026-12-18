@@ -40,7 +40,7 @@ typedef struct {
 //节点模式
 typedef enum
 {
-    node2_auto=0,   //自动模式
+    node2_auto=0,   //自动模式Z
     node2_manual    //手动模式
 }node_mode_t;
 
@@ -104,6 +104,8 @@ extern node2_total_state node2_state;   //节点二数据
 
 /* RAM 里的工作副本：UI 改这个，保存时整条写 EEPROM */
 extern SysParam_t g_param;
+
+extern SysParam_t s_last_param; // 只用来做日志对比的 RAM 快照
 
 extern eeprom_t eeprom_one;                    /* EEPROM 设备对象 */
 
